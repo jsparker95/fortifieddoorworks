@@ -65,7 +65,7 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
         const added=expandedPathPointCount(data);
         if(added===null)return unsupported("Malformed or unrecognized path data requires source review.");
         pointCount += added;
-        if (pointCount > MAX_VECTOR_POINTS) return unsupported("Dense path geometry exceeds the safe point budget. Door handing requires manual review; schedules continue.");
+        if (pointCount > MAX_VECTOR_POINTS) return unsupported("Dense path geometry exceeds the safe point budget. Source coverage is incomplete; schedules continue.");
         const matrix = multiply(base.transform, transform);
         const point = (x: number, y: number): Point => ({ x: matrix[0]*x+matrix[2]*y+matrix[4], y: matrix[1]*x+matrix[3]*y+matrix[5] });
         let current: Point | null = null, start: Point | null = null, points: Point[] = [];
@@ -93,7 +93,7 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
     }
     const partition=vectorPathRegions(paths,base.width,base.height);
     Object.assign(decodeEvidence,{expandedPoints:pointCount,geometryRegions:partition.regions.length,skippedRegions:partition.skipped});
-    const regionReason=partition.skipped?`${partition.skipped} drawing regions exceeded the geometry budget. Coverage is incomplete and handing is withheld.`:undefined;
+    const regionReason=partition.skipped?`${partition.skipped} drawing regions exceeded the geometry budget. Drawing coverage is incomplete; review these regions manually.`:undefined;
     const doorKeys=new Set<string>();
     const allCandidates=partition.regions.flatMap(region=>detectVectorDoors(region,true)).filter(door=>{const key=[door.hinge,door.jamb,door.leaf].map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('|');if(doorKeys.has(key))return false;doorKeys.add(key);return true;});
     if (!allCandidates.length&&!catalogCodes.length) return unsupported(regionReason||"No supported vector swing arc and straight-leaf combinations were found.");

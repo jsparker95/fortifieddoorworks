@@ -1,3 +1,4 @@
+import {keepExtractionNote} from './extraction-notes';
 import {completenessReview} from './completeness-review';
 import {unidentifiedDoorwayCandidates} from './unidentified-doorways';
 import {withoutAutomaticHanding} from './handing-pages';
@@ -99,7 +100,7 @@ export async function publishProgress(jobId: string, final = false) {
     });
     output.walls.push(...scoped(definitionsOfWalls,building));
     const replacedNative=task.kind==='plan'&&typeof task.result.vectorVersion==='number'&&task.result.vectorVersion!==VECTOR_VERSION&&task.input.pages.length>0&&task.input.pages.every(page=>currentNativePages.has(page));
-    if(!replacedNative)output.uncertainties.push(...(result.uncertainties || []).filter(note=>!/\b(?:handing|handed|swing hand|doorway hand)\b/i.test(note)));
+    if(!replacedNative)output.uncertainties.push(...(result.uncertainties || []).filter(keepExtractionNote));
     const taskObservations=task.kind==="plan"&&task.result.vectorVersion!==VECTOR_VERSION
       ? (result.doorwayObservations||[]).map(row=>({...row,handing:"" as const,hingeSide:"unknown" as const,swingDirection:"unclear" as const,
         handingEvidence:"Vision-only hand was withheld pending independent geometry or manual verification."}))
@@ -235,7 +236,7 @@ export async function publishProgress(jobId: string, final = false) {
     reviewOpeningCount:reviewLabels.length,
     openingCount: output.openings.length, hardwareCount: output.hardwareGroups.length,
     handedCount: 0,
-    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length?` ${reviewLabels.length} door labels need review before they are added to Openings.`:job.import_enabled ? " Saved to the phase as AI drafts." : " The phase already contained data; review and select candidates below to add them."}` };
+    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length?` ${reviewLabels.length} drawing locations need review before they are added to Openings.`:job.import_enabled ? " Saved to the phase as AI drafts." : " The phase already contained data; review and select candidates below to add them."}` };
   await updateJob(jobId, { status, analysis: phaseAnalysis, progress });
   const { error: saveError } = await db.from("project_documents").update({ analysis: phaseAnalysis, description: job.description, status: final ? "needs_review" : "indexed", phase_id: job.phase_id }).eq("id", document.id);
   if (saveError) throw saveError;
