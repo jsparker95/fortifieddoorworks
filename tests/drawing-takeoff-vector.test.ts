@@ -238,3 +238,20 @@ test('faint existing walls can use a visible corridor room card without inferrin
  const hidden=await PDFDocument.load(bytes);hidden.getPage(0).drawRectangle({x:155,y:1000-235,width:70,height:50,color:rgb(1,1,1)});
  assert.equal((await analyzeVectorPlan(await hidden.save(),index,['127'])).observations[0].handing,'');
 });
+
+test('visible source swing is retained for review when the target identifier is absent', async()=>{
+ const pdf=await PDFDocument.create(),page=pdf.addPage([400,400]);
+ page.pushOperators(setLineWidth(2));const points=arc(door).points;
+ page.pushOperators(moveTo(points[0].x,400-points[0].y),...points.slice(1).map(p=>lineTo(p.x,400-p.y)),stroke(),moveTo(door.hinge.x,400-door.hinge.y),lineTo(door.leaf.x,400-door.leaf.y),stroke());
+ const result=await analyzeVectorPlan(await pdf.save(),{page:1,lines:['FLOOR PLAN']},['MISSING'],[],{extractHanding:false});
+ assert.equal(result.observations.length,0);assert.equal(result.geometryCount,1);assert.equal(result.unidentifiedDoorways?.length,1);
+});
+
+test('a visible swing with open and closed-position lines is retained only as ambiguous review evidence',async()=>{
+ const pdf=await PDFDocument.create(),page=pdf.addPage([400,400]);page.pushOperators(setLineWidth(2));const points=arc(door).points;
+ page.pushOperators(moveTo(points[0].x,400-points[0].y),...points.slice(1).map(p=>lineTo(p.x,400-p.y)),stroke());
+ for(const end of [door.leaf,door.jamb])page.pushOperators(moveTo(door.hinge.x,400-door.hinge.y),lineTo(end.x,400-end.y),stroke());
+ const result=await analyzeVectorPlan(await pdf.save(),{page:1,lines:['FLOOR PLAN']},[],[],{extractHanding:false});
+ assert.equal(result.geometryCount,0);assert.equal(result.observations.length,0);assert.equal(result.unidentifiedDoorways?.length,1);assert.equal(result.unidentifiedDoorways?.[0].ambiguous,true);
+ assert.match(result.unidentifiedDoorways![0].evidence,/Both arc endpoints/);
+});

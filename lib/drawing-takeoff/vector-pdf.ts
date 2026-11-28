@@ -1,3 +1,4 @@
+import {unidentifiedDoorways,type UnidentifiedDoorway} from './unidentified-doorways';
 import {focusedPageRaster,type FocusedPageRaster} from './focused-page-raster';
 import {entryRoomCards,type EntryRoomContext} from './room-reference';
 import {focusedEntryHands} from './room-reference-pdf';
@@ -19,9 +20,9 @@ import type {PrintedReviewEvidence} from './printed-review-candidates';
 import {geometryPage} from './geometry-page';
 import {vectorPathRegions} from './vector-path-regions';
 
-export const VECTOR_VERSION = 13;
+export const VECTOR_VERSION = 14;
 type Observation = z.infer<typeof extractionSchema>["doorwayObservations"][number];
-export type VectorPlan = { version: number; supported: boolean; geometryCount: number; observations: Observation[]; printedTagReviewEvidence?:PrintedReviewEvidence[]; decodeEvidence?:{sourceBytes:number;geometryBytes:number;annotationsSeparated:boolean;expandedPoints?:number;geometryRegions?:number;skippedRegions?:number;entryReferenceCards?:number;entryReferenceHands?:number;entryReferenceFailure?:boolean;corridorVisibilityBudgetExceeded?:boolean};reason?: string };
+export type VectorPlan = { version: number; supported: boolean; geometryCount: number; observations: Observation[]; printedTagReviewEvidence?:PrintedReviewEvidence[];unidentifiedDoorways?:UnidentifiedDoorway[]; decodeEvidence?:{sourceBytes:number;geometryBytes:number;annotationsSeparated:boolean;expandedPoints?:number;geometryRegions?:number;skippedRegions?:number;entryReferenceCards?:number;entryReferenceHands?:number;entryReferenceFailure?:boolean;corridorVisibilityBudgetExceeded?:boolean};reason?: string };
 const multiply = (a: number[], b: number[]) => [a[0]*b[0]+a[2]*b[1], a[1]*b[0]+a[3]*b[1], a[0]*b[2]+a[2]*b[3], a[1]*b[2]+a[3]*b[3], a[0]*b[4]+a[2]*b[5]+a[4], a[1]*b[4]+a[3]*b[5]+a[5]];
 
 export function completePlanContext(lines: string[]) {
@@ -94,8 +95,8 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
     Object.assign(decodeEvidence,{expandedPoints:pointCount,geometryRegions:partition.regions.length,skippedRegions:partition.skipped});
     const regionReason=partition.skipped?`${partition.skipped} drawing regions exceeded the geometry budget. Coverage is incomplete and handing is withheld.`:undefined;
     const doorKeys=new Set<string>();
-    const allDoors=partition.regions.flatMap(region=>detectVectorDoors(region)).filter(door=>{const key=[door.hinge,door.jamb,door.leaf].map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('|');if(doorKeys.has(key))return false;doorKeys.add(key);return true;});
-    if (!allDoors.length&&!catalogCodes.length) return unsupported(regionReason||"No supported vector swing arc and straight-leaf combinations were found.");
+    const allCandidates=partition.regions.flatMap(region=>detectVectorDoors(region,true)).filter(door=>{const key=[door.hinge,door.jamb,door.leaf].map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('|');if(doorKeys.has(key))return false;doorKeys.add(key);return true;});
+    if (!allCandidates.length&&!catalogCodes.length) return unsupported(regionReason||"No supported vector swing arc and straight-leaf combinations were found.");
     const content = await page.getTextContent();
     const boxes: TextBox[] = content.items.flatMap(item => {
       if (!("str" in item) || !item.str.trim()) return [];
@@ -113,7 +114,7 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
         if (0.2126*pixels[i]+0.7152*pixels[i+1]+0.0722*pixels[i+2]<180) return true;
       } return false;
     };
-    const doors = allDoors.filter(door => {
+    const visibleCandidates = allCandidates.filter(door => {
       const a = Math.atan2(door.jamb.y-door.hinge.y,door.jamb.x-door.hinge.x), b = Math.atan2(door.leaf.y-door.hinge.y,door.leaf.x-door.hinge.x);
       const delta = Math.atan2(Math.sin(b-a),Math.cos(b-a)); let arcInk=0,leafInk=0;
       for (let i=1;i<=8;i++) {
@@ -122,6 +123,8 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
         if(ink({x:door.hinge.x+(door.leaf.x-door.hinge.x)*t,y:door.hinge.y+(door.leaf.y-door.hinge.y)*t})) leafInk++;
       } return arcInk>=6 && leafInk>=6;
     });
+    const doors=visibleCandidates.filter(door=>!door.ambiguous);
+    const ambiguousSwings=visibleCandidates.filter(door=>door.ambiguous);
     const codes=new Set(catalogCodes.map(code=>code.trim().toUpperCase()));
     // A clearly printed style circle without a supported swing is retained as
     // unverified evidence only; the review resolver withholds its dimensions/type.
@@ -149,7 +152,7 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
       const paired=nearby.length===2&&nearby.every(door=>door.paired)&&distance(nearby[0].jamb,nearby[1].jamb)<Math.max(1,Math.min(nearby[0].radius,nearby[1].radius)*.06);
       return {page:index.page,shape,visibility:visibility.visibility,visibilityReason:visibility.reason,doorContext:nearby.length===1?'single':paired?'paired':nearby.length?'ambiguous':'unverified'};
     });
-    if (!doors.length) return {...unsupported(regionReason||"Candidate vector paths were not confirmed as visible ink. Printed labels remain for source review."),printedTagReviewEvidence};
+    if (!doors.length&&!ambiguousSwings.length) return {...unsupported(regionReason||"Candidate vector paths were not confirmed as visible ink. Printed labels remain for source review."),printedTagReviewEvidence};
     const fullContext = completePlanContext(index.lines);
     const allowExterior = fullContext;
     const maps = options.extractHanding===false?[]:[false,true].map(dilate => { const map=planRegions(pixels,canvas.width,canvas.height,scale,doors,dilate);return { map, references:regionReferences(map,boxes,doors,allowExterior) }; });
@@ -168,6 +171,13 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
       const hex=hexTags.find(shape=>shape.label===tag);
       return [tag,hex?doors.filter(door=>hexagonalTagNearDoor(hex,door)).map(door=>({door,d:Infinity})):[]] as const;
     }));
+    // A symbol without a matching target tag must remain visible to the reviewer.
+    const represented=new Set([...tagMatches.values()].flatMap(matches=>matches.map(match=>match.door)));
+    for(const item of printedTagReviewEvidence){
+      const label=item.shape.label,center={x:label.x+label.width/2,y:label.y+label.height/2};
+      for(const door of doors)if(distance(center,{x:(door.hinge.x+door.jamb.x)/2,y:(door.hinge.y+door.jamb.y)/2})/door.radius<.8)represented.add(door);
+    }
+    const unidentified=unidentifiedDoorways([...doors,...ambiguousSwings],represented,index.page,base.width,base.height);
     const cards=options.extractHanding===false?[]:entryRoomCards(index.boxes||boxes,paths,options.entryRoomContexts||[]);
     let entryHands:Awaited<ReturnType<typeof focusedEntryHands>>|null=null;
     if(!partition.skipped&&cards.length)try{entryHands=await focusedEntryHands(page,cards,doors,tags,focusedRaster,printedTagReviewEvidence);}catch{
@@ -202,7 +212,7 @@ export async function analyzeVectorPlan(bytes: Uint8Array, index: Pick<PageIndex
         handingEvidence:options.extractHanding===false?'':agreed?`Calculated from vector geometry and ${agreed.reference}; both boundary checks agree. Traditional hand ${agreed.handing}.${sightLineHand?` ${sightLineHand.method==='sight-lines'?'Clear source rays':'Corridor region proof'}: ${sightLineHand.proof}.`:''}`:!unique?"More than one tag or swing can describe this opening; hand requires source review.":decodeEvidence.entryReferenceFailure?"The focused unit-reference check could not be completed. Review the source before assigning a hand.":!fullContext?"An enlarged/detail view does not establish the overall reference side. Review the complete floor plan before assigning a hand.":"Reference side, paired leaves, or region boundary requires review; no automatic swing hand assigned.",confidence:agreed?0.95:0.8});
     }
     if(corridorSightLines?.exhausted)decodeEvidence.corridorVisibilityBudgetExceeded=true;
-    return { version:VECTOR_VERSION,supported:!!observations.length||!!knownMarks.length,geometryCount:doors.length,observations,printedTagReviewEvidence,decodeEvidence,
+    return { version:VECTOR_VERSION,supported:!!observations.length||!!knownMarks.length,geometryCount:doors.length,observations,printedTagReviewEvidence,unidentifiedDoorways:unidentified,decodeEvidence,
       ...(regionReason?{reason:regionReason}:!observations.length?{reason:"Vector swing symbols were found, but no target tag could be reliably attached to one."}:{}) };
   } finally { focusedRaster?.destroy();await task.destroy(); }
 }

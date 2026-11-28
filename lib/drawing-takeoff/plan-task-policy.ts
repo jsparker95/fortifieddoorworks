@@ -1,6 +1,6 @@
 /** A cached page-wide native result needs one task, including a manual-review outcome. */
-export function useSingleNativePlanTask(vector:{supported:boolean;observations:unknown[];printedTagReviewEvidence?:unknown[]},knownMarks:string[]){
-  return vector.supported||knownMarks.length>0||!!vector.printedTagReviewEvidence?.length;
+export function useSingleNativePlanTask(vector:{supported:boolean;observations:unknown[];printedTagReviewEvidence?:unknown[];unidentifiedDoorways?:unknown[]},knownMarks:string[]){
+  return vector.supported||knownMarks.length>0||!!vector.printedTagReviewEvidence?.length||!!vector.unidentifiedDoorways?.length;
 }
 
 /** Reapply improved page classification to cached tasks without repurchasing their results. */
