@@ -24,7 +24,7 @@ test('publication keeps held labels out of automatic saves, retires catalog ghos
  let saved=project.data.phases[0].data;
  assert.deepEqual(saved.openings.map((row:Row)=>row.id),['reviewed','other']);
  assert.equal(saved.doorTypes[0].id,'profile');assert.equal(published.progress.reviewOpeningCount,3);assert.equal(published.progress.openingCount,0);
- assert.match(published.progress.message,/3 door labels need review/);assert.match(published.progress.message,/Handing pages are listed for manual review/);assert.equal(published.analysis.annotationOpeningCandidates[0].handing,'');assert.equal(published.analysis.annotationOpeningCandidates.length,3);assert.equal(published.analysis.annotationOpeningCandidates[2].sourcePrintedCode,'15');assert.equal(published.analysis.annotationOpeningCandidates[2].handing,'');
+ assert.match(published.progress.message,/3 drawing locations need review/);assert.match(published.progress.message,/Handing pages are listed for manual review/);assert.equal(published.analysis.annotationOpeningCandidates[0].handing,'');assert.equal(published.analysis.annotationOpeningCandidates.length,3);assert.equal(published.analysis.annotationOpeningCandidates[2].sourcePrintedCode,'15');assert.equal(published.analysis.annotationOpeningCandidates[2].handing,'');
  await exports.publishProgress('job',true);saved=project.data.phases[0].data;assert.equal(saved.openings.length,2);
 });
 
