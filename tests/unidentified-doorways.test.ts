@@ -29,3 +29,10 @@ test('completeness checks distinguish processing from missing fields and unresol
  assert.equal(issue('opening-wall').count,1);assert.equal(issue('opening-dimensions').count,1);assert.deepEqual(issue('opening-hardware-unresolved').pages,[3]);assert.equal(issue('hardware-quantity').count,1);assert.equal(issue('hardware-requirement').count,1);assert.equal(summary.unidentifiedSwingLocations,1);
  assert.equal(completenessReview({openings:[],hardwareGroups:[]}).issues.length,0);
 });
+
+test('held printed/style and unidentified locations never become printed target identifiers on reanalysis',async()=>{
+ const {currentPlanMarks}=await import('../lib/drawing-takeoff/plan-task-policy');
+ const before=currentPlanMarks(['101'],{openings:[{mark:'101'}],annotationOpeningCandidates:[{mark:'G101',sourceAnnotation:true}]});
+ const after=currentPlanMarks(['101'],{openings:[{mark:'101'}],annotationOpeningCandidates:[{mark:'G101',sourceAnnotation:true},{mark:'Unnumbered p10 (19%, 50%)',sourceUnidentifiedDoorway:true},{mark:'Unnumbered p39 (15)',sourcePrintedTag:true}]});
+ assert.deepEqual(after,before);assert.deepEqual(after,['101','G101']);
+});
