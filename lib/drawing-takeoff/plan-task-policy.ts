@@ -14,7 +14,7 @@ export function taskMatchesFindings(task:{kind:string;input:{pages:number[];matr
 export function currentPlanMarks(stored:string[],analysis?:{openings?:Array<Record<string,unknown>>;openingCatalog?:Array<Record<string,unknown>>;annotationOpeningCandidates?:Array<Record<string,unknown>>}){
  const rows=[...(analysis?.openings||[]),...(analysis?.openingCatalog||[])];
  const excluded=new Set(rows.filter(r=>r.autoImportEligible===false||r.scheduleRole==='catalog').map(r=>String(r.mark||'').trim().toUpperCase()));
- const labels=(analysis?.annotationOpeningCandidates||[]).map(r=>String(r.mark||'').trim());
+ const labels=(analysis?.annotationOpeningCandidates||[]).filter(r=>r.sourcePrintedTag!==true&&r.sourceUnidentifiedDoorway!==true).map(r=>String(r.mark||'').trim());
  const labelIds=new Set(labels.map(mark=>mark.toUpperCase()));
  return [...new Set([...stored,...(analysis?.openings||[]).filter(r=>r.autoImportEligible!==false&&r.scheduleRole!=='catalog').map(r=>String(r.mark||'')),...labels].map(mark=>mark.trim()).filter(mark=>mark&&(!excluded.has(mark.toUpperCase())||labelIds.has(mark.toUpperCase()))))].sort();
 }
