@@ -4,7 +4,7 @@ import {mapPhaseCandidate,phaseCandidateKey} from './phase-import';
 
 type Candidate={kind:Kind;row:Record<string,unknown>;index:number};
 const scoped=(building:unknown,value:unknown)=>{const scope=String(building||''),text=String(value||'');return scope&&text&&!text.startsWith(`${scope} / `)?`${scope} / ${text}`:text;};
-export const isDrawingReviewLabel=(row:Record<string,unknown>)=>row.sourceAnnotation===true||row.sourcePrintedTag===true;
+export const isDrawingReviewLabel=(row:Record<string,unknown>)=>row.sourceAnnotation===true||row.sourcePrintedTag===true||row.sourceUnidentifiedDoorway===true;
 const reviewSource=(kind:Kind,row:Record<string,unknown>)=>isDrawingReviewLabel(row)?{...row,doorType:scoped(row.sourceBuilding,row.doorType),hardwareGroup:scoped(row.sourceBuilding,row.hardwareGroup)}
   :kind==='doorTypes'&&row.sourceCatalogCode?{...row,code:scoped(row.sourceBuilding,row.code)}:row;
 export const reviewCandidateKey=(documentId:string,kind:Kind,row:Record<string,unknown>,index:number)=>phaseCandidateKey(documentId,kind,reviewSource(kind,row),index);
@@ -31,8 +31,8 @@ export function reviewedCandidateRows(documentId:string,selected:Candidate[],def
   const existing=existingOpenings.filter(row=>row.sourceDocumentId===documentId&&row.reviewState==='human-reviewed');
   const append=(kind:Kind,row:Row)=>{const rows=result[kind]||=[];const index=rows.findIndex(existing=>existing.sourceCandidateKey===row.sourceCandidateKey);if(index<0)rows.push(row);else if(rows[index].reviewState==='ai-draft'&&row.reviewState==='human-reviewed')rows[index]={...row,id:rows[index].id};};
   for(const candidate of selected){
-    if(candidate.row.sourcePrintedTag===true&&(!String(candidate.row.mark||'').trim()||String(candidate.row.mark).startsWith('Unnumbered p')))throw new Error('Enter an opening name or number after reviewing the printed source location.');
-    if(candidate.row.sourcePrintedTag===true&&(candidate.row.sourceOverlapReviewRequired===true||candidate.row.sourcePossibleDuplicates&&candidate.row.sourcePossibleDuplicates!=='[]')&&!['primary-view','confirmed-separate-opening'].includes(String(candidate.row.sourceDuplicateDecision)))throw new Error('Review the possible repeated view before adding this location as a separate opening.');
+    if((candidate.row.sourcePrintedTag===true||candidate.row.sourceUnidentifiedDoorway===true)&&(!String(candidate.row.mark||'').trim()||String(candidate.row.mark).startsWith('Unnumbered p')))throw new Error('Enter an opening name or number after reviewing the printed source location.');
+    if((candidate.row.sourcePrintedTag===true||candidate.row.sourceUnidentifiedDoorway===true)&&(candidate.row.sourceOverlapReviewRequired===true||candidate.row.sourcePossibleDuplicates&&candidate.row.sourcePossibleDuplicates!=='[]')&&!['primary-view','confirmed-separate-opening'].includes(String(candidate.row.sourceDuplicateDecision)))throw new Error('Review the possible repeated view before adding this location as a separate opening.');
     if(candidate.kind==='openings'){
       const ownKey=reviewCandidateKey(documentId,candidate.kind,candidate.row,candidate.index);
       if(candidate.row.sourceDuplicateDecision!=='confirmed-separate-opening'&&(

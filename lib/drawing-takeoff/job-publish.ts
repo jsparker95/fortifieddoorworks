@@ -1,3 +1,5 @@
+import {completenessReview} from './completeness-review';
+import {unidentifiedDoorwayCandidates} from './unidentified-doorways';
 import {withoutAutomaticHanding} from './handing-pages';
 import {pairSizeReviewNotes} from './schedule-fields';
 import { taskMatchesFindings } from "./plan-task-policy";
@@ -30,7 +32,8 @@ export async function publishProgress(jobId: string, final = false) {
   const printedEvidence=tasks.filter(task=>task.kind==='plan'&&task.status==='complete'&&task.result?.vectorVersion===VECTOR_VERSION).flatMap(task=>Array.isArray(task.result?.printedTagReviewEvidence)?task.result.printedTagReviewEvidence.filter(item=>item&&typeof item==='object'&&task.input.pages.includes(Number((item as {page?:unknown}).page))):[]);
   const reviewPages=printedEvidence.length&&job.index_path?(wallPages.length?wallPages:await readIndex(job.index_path)):[];
   const printedCandidates=printedReviewCandidates(printedEvidence,job.analysis?.catalogDoorTypeCandidates||[],reviewPages,job.analysis?.annotationOpeningCandidates||[]);
-  const reviewLabels=[...(job.analysis?.annotationOpeningCandidates||[]).filter((row:{sourcePrintedTag?:boolean})=>!row.sourcePrintedTag),...printedCandidates];
+  const unidentifiedCandidates=unidentifiedDoorwayCandidates(tasks.filter(task=>task.kind==='plan'&&task.status==='complete'&&task.result?.vectorVersion===VECTOR_VERSION).flatMap(task=>(Array.isArray(task.result?.unidentifiedDoorways)?task.result.unidentifiedDoorways:[]).filter(item=>item&&task.input.pages.includes(Number(item.page)))));
+  const reviewLabels=[...(job.analysis?.annotationOpeningCandidates||[]).filter((row:{sourcePrintedTag?:boolean;sourceUnidentifiedDoorway?:boolean})=>!row.sourcePrintedTag&&!row.sourceUnidentifiedDoorway),...printedCandidates,...unidentifiedCandidates];
   output.uncertainties.push(...(job.analysis?.indexWarnings||[]));
   const catalogKeys=new Set<string>((job.analysis?.openingCatalog||[]).map((row:{mark:string;sourcePage:number})=>catalogOpeningKey(row.sourcePage,row.mark)));
   const catalogPages=new Set<number>((job.analysis?.openingCatalog||[]).map((row:{sourcePage:number})=>row.sourcePage));
@@ -188,6 +191,8 @@ export async function publishProgress(jobId: string, final = false) {
     doorTypes: output.doorTypes.map(row => ({ ...row, code: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", row.code) })),
     hardwareGroups: output.hardwareGroups.map(row => ({ ...row, group: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", hardwareSetIdentifier(row.group)) })),
   };
+  const completeness=completenessReview({...phaseAnalysis,annotationOpeningCandidates:handedReviewLabels});
+  Object.assign(phaseAnalysis,{completeness});
   if (job.import_enabled) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;

@@ -2,7 +2,7 @@ import type { Point } from "./geometry";
 import { joinedVectorPaths } from "./vector-chains";
 
 export type VectorPath = { points: Point[] };
-export type VectorDoor = { hinge: Point; jamb: Point; leaf: Point; radius: number; paired: boolean };
+export type VectorDoor = { hinge: Point; jamb: Point; leaf: Point; radius: number; paired: boolean; ambiguous?:boolean };
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 function circle(a: Point, b: Point, c: Point) {
@@ -58,7 +58,7 @@ function curvedRuns(points: Point[]) {
 }
 
 /** Require both a swing arc and a radial straight leaf; arc direction alone is insufficient. */
-export function detectVectorDoors(paths: VectorPath[]): VectorDoor[] {
+export function detectVectorDoors(paths: VectorPath[],retainAmbiguous=false): VectorDoor[] {
   const lines = paths.flatMap(path => path.points.slice(1).map((b, i) => ({ a: path.points[i], b, length: distance(path.points[i], b) }))).filter(line => line.length > 3);
   // Index both endpoints so each arc only checks nearby leaf candidates.
   // A dense drawing must not scan every line for every candidate arc.
@@ -91,13 +91,13 @@ export function detectVectorDoors(paths: VectorPath[]): VectorDoor[] {
     const whole = swingArc(path.points);
     for (const arc of whole ? [whole] : curvedRuns(path.points).map(swingArc).filter((arc): arc is NonNullable<typeof arc> => !!arc)) {
       const first = support(arc.hinge, arc.start, arc.radius), last = support(arc.hinge, arc.end, arc.radius);
-      if ((!first && !last) || (first && last)) continue;
+      if ((!first && !last) || (first && last&&!retainAmbiguous)) continue;
       const leaf = first > last ? arc.start : arc.end, jamb = first > last ? arc.end : arc.start;
       if (doors.some(door => distance(door.hinge, arc.hinge) < 0.2 && distance(door.leaf, leaf) < 0.2 && distance(door.jamb, jamb) < 0.2)) continue;
-      doors.push({ hinge: arc.hinge, jamb, leaf, radius: arc.radius, paired: false });
+      doors.push({ hinge: arc.hinge, jamb, leaf, radius: arc.radius, paired: false,...(first&&last?{ambiguous:true}:{}) });
     }
   }
-  for (const door of doors) door.paired = doors.some(other => other !== door
+  for (const door of doors) door.paired = !door.ambiguous&&doors.some(other => !other.ambiguous&&other !== door
     && Math.abs(other.radius - door.radius) / door.radius < 0.15
     && distance(other.jamb, door.jamb) < Math.max(1, door.radius * 0.06)
     && distance(other.hinge, door.hinge) > door.radius * 1.5);
