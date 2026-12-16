@@ -2571,3 +2571,11 @@ th,
 .extraction-candidate label { flex-direction: row; align-items: flex-start; }
 .extraction-candidate label > input[type=checkbox] { width: 16px; height: 16px; flex: 0 0 16px; }
 .extraction-review > .button { justify-self: start; min-height: 32px; padding: 7px 11px; }
+
+.field-report-filters { display: flex; gap: 12px; flex-wrap: wrap; }
+.field-report-filters label { flex: 1 1 120px; }
+.field-report-employee { border-top: 1px solid #dfe6ee; padding-top: 14px; }
+.field-report-employee dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px; margin: 8px 0 14px; }
+.field-report-employee dt { font-size: .8rem; color: #506175; }
+.field-report-employee dd { margin: 3px 0 0; font-weight: 700; }
+.field-report-employee summary { cursor: pointer; }
