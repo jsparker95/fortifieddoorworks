@@ -1,3 +1,5 @@
+import type { CloseoutLetter } from "./contractor-documents";
+
 export type Row = {
   id: string;
   [key: string]: string | number | boolean | undefined;
@@ -117,6 +119,7 @@ export type ProjectData = PhaseContent & {
   /** Project-level fulfillment scope; stored in the existing project JSON column. */
   delivering?: boolean;
   installing?: boolean;
+  closeoutLetter?: CloseoutLetter;
   /** Peer phases. Each phase is independently splittable; no parent/child tree. */
   phases?: ProjectPhase[];
   activePhaseId?: string;

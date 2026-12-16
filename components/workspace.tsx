@@ -75,6 +75,7 @@ import { InstallationEstimator } from "./installation-estimator";
 import { ProductionSnapshot } from "./production-snapshot";
 import { AnchorPackage } from "./anchor-package";
 import { ElevationBuilder } from "./elevation-builder";
+import { ContractorDocuments } from "./contractor-documents";
 import { DoorProductionForms } from "./door-production-forms";
 import { supplierFor } from "@/lib/vendors";
 import { parseTable, csvCell } from "@/lib/tabular";
@@ -3219,6 +3220,13 @@ export default function Workspace() {
                     machiningSpecs={activePhase(active.data).data.machiningSpecs || []}
                     onWoodOrders={(woodDoorOrders) => updateData({ ...active.data, woodDoorOrders })}
                     onMachiningSpecs={(machiningSpecs) => updateData({ ...active.data, machiningSpecs })}
+                  />
+                  <ContractorDocuments
+                    project={active}
+                    contractor={contractors.find((c) => c.id === active.contractor_id)?.name}
+                    busy={busy}
+                    onChange={updateData}
+                    onDownload={exportPDF}
                   />
                   <div className="document-grid">
                     {[
