@@ -1,4 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, PDFFont, degrees } from "pdf-lib";
+import { canIssueCloseoutLetter, emptyCloseoutLetter, incompleteRoughOpenings, roughOpeningInches, roughOpeningRows } from "./contractor-documents";
 import { derive, str } from "./production";
 import { activePhase } from "./phases";
 import { Catalog, Project, stages } from "./types";
@@ -332,6 +333,72 @@ async function drawLegacyHardwareLabels(
     }
   }
 }
+function drawRoughOpeningSchedule(pdf: PDFDocument, project: Project, font: PDFFont, bold: PDFFont, contractor?: string) {
+  const phase = activePhase(project.data);
+  const rows = roughOpeningRows(project.data.openings);
+  if (!rows.length) throw new Error("Include at least one reviewed opening in the rough-opening schedule.");
+  const missing = incompleteRoughOpenings(rows);
+  if (missing.length) throw new Error("Enter verified rough-opening dimensions for: " + missing.map((row) => row.name).join(", "));
+
+  const ink = rgb(0.11, 0.19, 0.27);
+  const columns = [
+    { label: "Opening", x: 44, width: 92 },
+    { label: "Width (in.)", x: 136, width: 78 },
+    { label: "Height (in.)", x: 214, width: 78 },
+    { label: "Wall / frame", x: 292, width: 108 },
+    { label: "Location / note", x: 400, width: 168 },
+  ];
+  const newPage = () => {
+    const page = pdf.addPage([612, 792]);
+    let y = 747;
+    const header = (text: string, size: number, typeface: PDFFont): void => {
+      for (const line of wrap(text, typeface, size, 524)) {
+        page.drawText(line, { x: 44, y, size, font: typeface, color: ink });
+        y -= size + 5;
+      }
+    };
+    header("FORTIFIED DOORWORKS", 10, bold);
+    y -= 8;
+    header("Rough-opening schedule", 22, bold);
+    header(project.name + " / " + phase.name, 13, bold);
+    if (contractor) header("Contractor: " + contractor, 10, font);
+    if (project.jobsite) header("Jobsite: " + project.jobsite, 10, font);
+    header("Issued " + new Date().toLocaleDateString("en-CA") + "   |   Dimensions in inches", 9, font);
+    y -= 10;
+    page.drawRectangle({ x: 44, y: y - 21, width: 524, height: 21, color: rgb(0.9, 0.93, 0.96) });
+    for (const col of columns) page.drawText(col.label, { x: col.x + 6, y: y - 14, size: 9, font: bold, color: ink });
+    return { page, y: y - 21 };
+  };
+  let sheet = newPage();
+  rows.forEach((row, index) => {
+    const values = [
+      str(row.name), str(roughOpeningInches(row.roughOpeningWidth)),
+      str(roughOpeningInches(row.roughOpeningHeight)),
+      [str(row.wall), str(row.frameType)].filter(Boolean).join(" / "),
+      str(row.roughOpeningNote),
+    ];
+    const cells = columns.map((col, i) => wrap(values[i], i === 0 ? bold : font, 9, col.width - 12));
+    const lineCount = Math.max(...cells.map((lines) => lines.length), 1);
+    const rowHeight = lineCount * 13 + 7;
+    if (rowHeight < 400 && sheet.y - rowHeight < 47) sheet = newPage();
+    let offset = 0;
+    while (offset < lineCount) {
+      if (sheet.y < 88) sheet = newPage();
+      const fit = Math.min(lineCount - offset, Math.floor((sheet.y - 54) / 13));
+      const height = fit * 13 + 7;
+      if (index % 2 === 0) sheet.page.drawRectangle({ x: 44, y: sheet.y - height, width: 524, height, color: rgb(0.96, 0.97, 0.98) });
+      cells.forEach((lines, i) => {
+        lines.slice(offset, offset + fit).forEach((line, j) => {
+          sheet.page.drawText(line, { x: columns[i].x + 6, y: sheet.y - 14 - j * 13, size: 9, font: i === 0 ? bold : font, color: ink });
+        });
+      });
+      sheet.y -= height;
+      offset += fit;
+    }
+  });
+  pdf.getPages().forEach((page, index) => page.drawText(`${index + 1} / ${pdf.getPageCount()}`, { x: 522, y: 32, size: 9, font, color: ink }));
+}
+
 export async function makeDocument(
   project: Project,
   type: string,
@@ -351,6 +418,8 @@ export async function makeDocument(
   const phase = activePhase(project.data);
   if (type === "Submittal") {
     drawSubmittal(pdf, project, { regular: font, bold }, opts.contractor);
+  } else if (type === "Rough-opening schedule") {
+    drawRoughOpeningSchedule(pdf, project, font, bold, opts.contractor);
   } else if (type === "labels") {
     const labelKind = opts.labelKind || "Doors";
     const contractor = opts.contractor || "";
@@ -421,14 +490,29 @@ export async function makeDocument(
     write("FORTIFIED DOORWORKS", 12, true);
     write(type, 23, true);
     write(project.name, 15, true);
-    write(`Phase: ${phase.name}`, 12, true);
-    write(
-      `Jobsite: ${project.jobsite || "-"} | Contractor: ${opts.contractor || "-"}`,
-    );
-    write(
-      `PM: ${project.pm || "-"} | Start date: ${project.start_date || "-"} | Status: ${project.status}`,
-    );
-    write(`Generated ${new Date().toISOString().slice(0, 10)}`);
+    if (type === "Warranty and O&M letter") {
+      const letter = { ...emptyCloseoutLetter, ...project.data.closeoutLetter };
+      if (!canIssueCloseoutLetter(letter, opts.contractor)) {
+        throw new Error("Enter a recipient, issue date, authorized signer, warranty terms and O&M instructions.");
+      }
+      write(`Issued: ${letter.issueDate}`);
+      write(`To: ${letter.recipient.trim() || opts.contractor}`);
+      if (project.jobsite) write(`Jobsite: ${project.jobsite}`);
+      if (letter.warrantyStart) write(`Warranty start date: ${letter.warrantyStart}`);
+      y -= 8;
+      write("Letter of warranty", 15, true);
+      for (const paragraph of letter.warranty.trim().split(/\n\s*\n/)) write(paragraph);
+      y -= 8;
+      write("Operations and maintenance", 15, true);
+      for (const paragraph of letter.operations.trim().split(/\n\s*\n/)) write(paragraph);
+      write(letter.signedBy.trim(), 11, true);
+      write("Fortified Doorworks");
+    } else {
+      write(`Phase: ${phase.name}`, 12, true);
+      write(`Jobsite: ${project.jobsite || "-"} | Contractor: ${opts.contractor || "-"}`);
+      write(`PM: ${project.pm || "-"} | Start date: ${project.start_date || "-"} | Status: ${project.status}`);
+      write(`Generated ${new Date().toISOString().slice(0, 10)}`);
+    }
     if (type === "Takeoff") {
       write("Frame takeoff", 14, true);
       d.frameTakeoff
