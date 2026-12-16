@@ -358,6 +358,7 @@ function drawRoughOpeningSchedule(pdf: PDFDocument, project: Project, font: PDFF
       }
     };
     header("FORTIFIED DOORWORKS", 10, bold);
+    y -= 8;
     header("Rough-opening schedule", 22, bold);
     header(project.name + " / " + phase.name, 13, bold);
     if (contractor) header("Contractor: " + contractor, 10, font);
@@ -378,6 +379,8 @@ function drawRoughOpeningSchedule(pdf: PDFDocument, project: Project, font: PDFF
     ];
     const cells = columns.map((col, i) => wrap(values[i], i === 0 ? bold : font, 9, col.width - 12));
     const lineCount = Math.max(...cells.map((lines) => lines.length), 1);
+    const rowHeight = lineCount * 13 + 7;
+    if (rowHeight < 400 && sheet.y - rowHeight < 47) sheet = newPage();
     let offset = 0;
     while (offset < lineCount) {
       if (sheet.y < 88) sheet = newPage();
@@ -496,8 +499,10 @@ export async function makeDocument(
       write(`To: ${letter.recipient.trim() || opts.contractor}`);
       if (project.jobsite) write(`Jobsite: ${project.jobsite}`);
       if (letter.warrantyStart) write(`Warranty start date: ${letter.warrantyStart}`);
+      y -= 8;
       write("Letter of warranty", 15, true);
       for (const paragraph of letter.warranty.trim().split(/\n\s*\n/)) write(paragraph);
+      y -= 8;
       write("Operations and maintenance", 15, true);
       for (const paragraph of letter.operations.trim().split(/\n\s*\n/)) write(paragraph);
       write(letter.signedBy.trim(), 11, true);

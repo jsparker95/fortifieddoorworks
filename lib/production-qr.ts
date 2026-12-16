@@ -8,3 +8,18 @@ export function productionWorkKindForLabel(value: string | null): ProductionWork
     default: return null;
   }
 }
+
+export function readProductionLabel(value: string, origin: string) {
+  try {
+    const url = new URL(value, origin);
+    if (url.origin !== origin || !["/", "/production", "/production/"].includes(url.pathname)) return null;
+    const params = url.searchParams;
+    const projectId = params.get("project") || params.get("projectId");
+    const phaseId = params.get("phase") || params.get("phaseId");
+    const openingId = params.get("item") || params.get("openingId");
+    const kind = productionWorkKindForLabel(params.get("kind"));
+    return projectId && phaseId && openingId && kind ? { projectId, phaseId, openingId, kind } : null;
+  } catch {
+    return null;
+  }
+}
