@@ -1,6 +1,21 @@
 name: Check release infrastructure
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/production-release.py'
+      - 'scripts/release-checks.sh'
+      - 'scripts/write-release-sha.mjs'
+      - 'tests/test_production_release.py'
+      - 'vercel.json'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact main SHA for a reviewed recovery
+        required: true
+        type: string
   pull_request:
     branches: [main]
     paths:
@@ -15,11 +30,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: fortified-release-infrastructure-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('fortified-release-infrastructure-{0}', github.event.pull_request.number) || 'fortified-production' }}
+  queue: max
 
 jobs:
-  verify:
+  infrastructure-checks:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.expected_sha == github.sha))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,3 +49,30 @@ jobs:
       - run: python3 -B -m unittest discover -s tests -p 'test_production_release.py'
       - run: npm ci
       - run: bash scripts/release-checks.sh
+
+  verify-main:
+    if: github.event_name != 'pull_request'
+    needs: infrastructure-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+      actions: write
+      deployments: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 scripts/production-release.py verify-maintenance "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_MIGRATIONS_VERIFIED: ${{ vars.PRODUCTION_MIGRATIONS_VERIFIED }}
+
+      - name: Exercise the empty release path after infrastructure rollout
+        if: github.event_name == 'push'
+        run: gh workflow run production-release.yml --repo "$GITHUB_REPOSITORY" --ref main -f 'snapshot=[]'
+        env:
+          GH_TOKEN: ${{ github.token }}

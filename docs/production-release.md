@@ -68,7 +68,10 @@ only to provision a new database.
 
 ## Verification and recovery
 
-The production workflow waits for Vercel's GitHub deploy status, checks
+The production workflow reports the existing `verify` deployment check on
+the exact commit pushed to `main` after its combined tree passes the full
+suite. Vercel holds automatic promotion until that check passes. The workflow
+then waits for Vercel's GitHub deploy status, checks
 `/release-sha.txt` at the live domain for the exact combined commit, and
 smoke-tests the root URL. It then records `fortified/production-verified` on
 the batch and lists the PR/SHA pairs in the run summary and batch commit.
@@ -81,16 +84,19 @@ the batch and lists the PR/SHA pairs in the run summary and batch commit.
 - If `main` advanced but Vercel verification failed, retain the queued PRs.
   Inspect the exact Git deployment in Vercel. Retry the deployment for that
   same `main` SHA when appropriate. Rerun Production release with snapshot
-  `[]` to reconcile the live SHA and record verification. New batches are
-  blocked while the previous batch is unverified.
+  `[]` to reconcile the live SHA and record verification. If the run stopped
+  before reporting the `verify` check, run Check release infrastructure on
+  `main` with the exact `expected_sha` to recheck the same commit and report
+  the gate. New batches are blocked while the previous batch is unverified.
 - If the deployed app requires rollback, use Vercel's previous verified
   production deployment and verify the public URL. Coordinate a reviewed
   maintenance PR that exactly reverts the unverified batch as its direct
   successor on `main`. Use the squash commit title
   `Revert unverified Fortified production release` and the body line
   `Fortified-Abandons: <failed batch SHA>`. Restore Vercel automatic
-  production assignment if rollback disabled it. Run the workflow with
-  `[]` after the revert deploys. Verification records the live recovery
+  production assignment if rollback disabled it. Run Check release
+  infrastructure with the revert's exact `expected_sha` to check and promote
+  it through the same Vercel gate. Verification records the live recovery
   commit and returns the abandoned changes to the queue. Hold or correct
   the affected PRs before releasing again. Keep database changes
   backward-compatible. Never force-push or reset `main`.
