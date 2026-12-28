@@ -43,6 +43,7 @@ import { canManageProduction, isWorkspaceRole, roleLabels, type WorkspaceRole } 
 import { applyCatalogField, catalogFieldValue, filterCatalogs, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort } from "@/lib/catalog-settings";
 import {
   Project,
+  ProjectDocument,
   ProjectData,
   Contractor,
   Catalog,
@@ -66,6 +67,8 @@ import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { Editor } from "./editor";
+import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
+import { CloseoutPacketBuilder } from "./closeout-packet-builder";
 import { fulfillmentProgress, fulfillmentApplies, fulfillmentItemForStage, phaseInvoiceState, visibleFulfillmentStages } from "@/lib/fulfillment-progress";
 import { PhaseCalendar } from "./phase-calendar";
 import { validScheduleEvent, type PhaseScheduleEvent } from "@/lib/phase-schedule";
@@ -1283,7 +1286,18 @@ export default function Workspace() {
             openings: "opening",
           }[kind],
       fields: fields(kind, active.data, catalogs, vendors).filter((field) => !doorView ||
-        ["doorType", "group", "fire", "doorMaterial", "doorFinish", "doorThickness", "pr", "notes"].includes(field.key)),
+        ["doorType", "group", "fire", "doorMaterial", "doorFinish", "doorThickness", "pr", "notes"].includes(field.key))
+        .map((field) => {
+          if (kind !== "doorTypes" || field.key !== "material") return field;
+          const brands = ["", ...catalogs.filter((entry) => entry.category === "Door brands").map((entry) => entry.value)];
+          const choices = Object.fromEntries(brands.map((brand) => {
+            const materials = doorMaterialsForBrand(catalogs, brand);
+            const current = brand === str(row?.brand) ? str(row?.material) : "";
+            if (current && !materials.includes(current)) materials.push(current);
+            return [brand, materials.map((value) => ({ value, label: value }))];
+          }));
+          return { ...field, dependsOn: { key: "brand", choices } };
+        }),
       initial,
       save: (r) => {
         if (!r.supplier && kind === "hardware") r.supplier = defaultVendor?.name || "";
@@ -1529,6 +1543,55 @@ export default function Workspace() {
       operation.current = false;
     }
   }
+  async function buildCloseoutPacket(files: ProjectDocument[], includeLetter: boolean) {
+    if (!active || operation.current || busy) throw new Error("Wait for the current action to finish.");
+    const project = active;
+    setBusy(true);
+    try {
+      const [{ assembleCloseoutPacket }, { makeDocument, documentDownloadFilename }] = await Promise.all([
+        import("@/lib/closeout-packet"), import("@/lib/documents"),
+      ]);
+      const attachments = [];
+      if (includeLetter) attachments.push({ name: "Warranty and O&M letter", bytes: await makeDocument(project, "Warranty and O&M letter", {
+        contractor: contractors.find((item) => item.id === project.contractor_id)?.name,
+      }) });
+      for (const file of files) {
+        const result = await supabase.storage.from("project-documents").download(file.storage_path);
+        if (result.error) throw new Error(`Could not read ${file.file_name}. ${result.error.message}`);
+        attachments.push({ name: file.file_name, bytes: new Uint8Array(await result.data.arrayBuffer()) });
+      }
+      const type = "Operations and maintenance manual";
+      const bytes = await assembleCloseoutPacket(project.name, attachments);
+      const file = new File([new Uint8Array(bytes)], documentDownloadFilename(project.name, type), { type: "application/pdf" });
+      if (!demo) {
+        const { saveGeneratedProjectFile } = await import("@/lib/generated-project-file");
+        await saveGeneratedProjectFile(project, type, file);
+      }
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url; link.download = file.name; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } finally { setBusy(false); }
+  }
+  async function exportOregonWorkbook() {
+    if (!active || busy) return;
+    const project = active;
+    setBusy(true); setError("");
+    try {
+      const { createOregonOrderFile } = await import("@/lib/oregon-door-workbook");
+      const file = await createOregonOrderFile(project, profileName);
+      if (!demo) {
+        const { saveGeneratedProjectFile } = await import("@/lib/generated-project-file");
+        await saveGeneratedProjectFile(project, "Oregon Door order form", file);
+      }
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url; link.download = file.name; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setNotice("Oregon Door order form downloaded for review.");
+    } catch (failure) { setError(message(failure)); }
+    finally { setBusy(false); }
+  }
   async function saveInstallerShortcut(phaseId: string, page: InstallerPlanPage) {
     const current = activeRef.current;
     if (!current || operation.current) throw new Error("Wait for the current save before adding a shortcut.");
@@ -1565,6 +1628,7 @@ export default function Workspace() {
           return new Uint8Array(await result.data.arrayBuffer());
         },
         labelKind,
+        statusLabel: statusLabel(active),
         selectedTakeoffOnly,
         selected: labelMode === "selected" ? selected : undefined,
         contractor: contractors.find((c) => c.id === active.contractor_id)
@@ -3377,9 +3441,19 @@ export default function Workspace() {
                     onChange={updateData}
                     onDownload={exportPDF}
                   />
+                  <CloseoutPacketBuilder key={active.id} projectId={active.id} demo={demo} busy={busy}
+                    letterReady={canIssueCloseoutLetter({ ...emptyCloseoutLetter, ...active.data.closeoutLetter }, contractors.find((item) => item.id === active.contractor_id)?.name)}
+                    onBuild={buildCloseoutPacket} />
+                  <section className="panel dashboard-detail-panel">
+                    <div className="panel-heading"><div><h2>Oregon Door order form</h2><p>Export the supplier workbook with the phase’s wood door orders for review.</p></div>
+                      <button className="button" disabled={busy || !active.data.woodDoorOrders?.some((order) => /\boregon\b/i.test(order.manufacturer))}
+                        onClick={() => void exportOregonWorkbook()}>Download order workbook</button>
+                    </div>
+                  </section>
                   <div className="document-grid">
                     {[
                       "Submittal",
+                      "Door selection sheet",
                       "Takeoff",
                       "Opening schedule",
                       "Build sheet",

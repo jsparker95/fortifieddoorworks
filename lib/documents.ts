@@ -406,6 +406,7 @@ export async function makeDocument(
     labelKind?: string;
     selected?: string[];
     contractor?: string;
+    statusLabel?: string;
     selectedTakeoffOnly?: boolean;
     catalogs?: Catalog[];
     loadHardwareDocument?: HardwareDocumentLoader;
@@ -510,7 +511,7 @@ export async function makeDocument(
     } else {
       write(`Phase: ${phase.name}`, 12, true);
       write(`Jobsite: ${project.jobsite || "-"} | Contractor: ${opts.contractor || "-"}`);
-      write(`PM: ${project.pm || "-"} | Start date: ${project.start_date || "-"} | Status: ${project.status}`);
+      write(`PM: ${project.pm || "-"} | Start date: ${project.start_date || "-"} | Status: ${opts.statusLabel || project.status}`);
       write(`Generated ${new Date().toISOString().slice(0, 10)}`);
     }
     if (type === "Takeoff") {
@@ -600,6 +601,15 @@ export async function makeDocument(
             .join("  /  "),
         );
       }
+    }
+    if (type === "Door selection sheet") {
+      for (const door of d.doors) {
+        write(`${str(door.name)} | ${str(door.doorType) || "Type pending"}`, 14, true);
+        write(`Size: ${feetInches(door.width)} x ${feetInches(door.height)} | Handing: ${str(door.handing) || "TBD"} | Fire rating: ${str(door.fire) || "TBD"}`);
+        write(`Manufacturer: ${str(door.brand) || "TBD"} | Material: ${str(door.material) || "TBD"} | Finish: ${str(door.doorFinish) || "TBD"}`);
+        write(`Window / louver: ${str(door.window) || "None selected"} | Hardware group: ${str(door.group) || "None selected"}`);
+      }
+      if (!d.doors.length) throw new Error("Add reviewed doors before generating a selection sheet.");
     }
     if (type === "Wood door order form") {
       const orders = phase.data.woodDoorOrders || [];

@@ -32,6 +32,14 @@ export function DoorProductionForms({
       {!woodOrders.length && <p className="muted">{openings.length ? "No orders yet. Add an order for each wood door that needs manufacturer selections." : "Add an opening in the Frames tab before creating an order."}</p>}
       {woodOrders.map((item, index) => <div className="elevation-card" key={`${item.openingId}-${index}`}>
         <div className="elevation-card-head"><label className="elevation-field">Opening<select value={item.openingId} onChange={(e) => onWoodOrders(woodOrders.map((record, i) => i === index ? { ...record, openingId: e.target.value } : record))}>{openings.map((o) => <option key={o.id} value={o.id}>{str(o.name)}</option>)}</select></label><button className="button secondary" onClick={() => onWoodOrders(woodOrders.filter((_, i) => i !== index))}>Remove</button></div>
+        <div className="form-grid">
+          <label>Verified net width (in.)<input type="number" min="0.01" step="any" value={item.netWidth || ""} onChange={(event) =>
+            onWoodOrders(woodOrders.map((record, i) => i === index ? { ...record, netWidth: event.target.value } : record))} /></label>
+          <label>Verified net height (in.)<input type="number" min="0.01" step="any" value={item.netHeight || ""} onChange={(event) =>
+            onWoodOrders(woodOrders.map((record, i) => i === index ? { ...record, netHeight: event.target.value } : record))} /></label>
+          <label>Order quantity<input type="number" min="1" step="1" value={item.orderQuantity || ""} onChange={(event) =>
+            onWoodOrders(woodOrders.map((record, i) => i === index ? { ...record, orderQuantity: event.target.value } : record))} /></label>
+        </div>
         {textFields(item, (patch) => onWoodOrders(woodOrders.map((record, i) => i === index ? { ...record, ...patch } : record)), ["manufacturer", "species", "grade", "cut", "finish", "core", "thickness", "glazing", "notes"])}
       </div>)}
     </section>
