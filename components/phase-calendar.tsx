@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { scheduledActivities, validScheduleEvent, type PhaseScheduleEvent, type ScheduledActivity } from "@/lib/phase-schedule";
 import type { Project } from "@/lib/types";
@@ -20,6 +20,16 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   const [selection, setSelection] = useState<CalendarEntry | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogTitleId = useId();
+  const editorOpen = selection !== null;
+  useEffect(() => {
+    const element = dialog.current;
+    if (!editorOpen || !element) return;
+    element.showModal();
+    return () => element.close();
+  }, [editorOpen]);
+
   const filteredProjects = projects.filter((project) => project.status !== "Archived" && (!projectId || project.id === projectId));
   const candidates = filteredProjects.flatMap((project) => (project.data.phases || [])
     .filter((phase) => !phaseId || phase.id === phaseId)
@@ -40,6 +50,10 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
     setSelection({ ...context, id: "", activity: "Production", date, time: "", notes: "" });
     setError("");
   }
+  function closeEditor() {
+    dialog.current?.close();
+    setSelection(null);
+  }
   async function save(event: FormEvent<HTMLFormElement>, remove = false) {
     event.preventDefault();
     if (!selection || !validScheduleEvent(selection) || !editable || working) return;
@@ -49,7 +63,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
     try {
       await onChange(selection.projectId, selection.phaseId, { id: id || crypto.randomUUID(), activity, date, time, notes: notes.trim() }, remove);
       setMonth(new Date(`${date}T12:00:00`));
-      setSelection(null);
+      closeEditor();
     } catch (failure) { setError((failure as { message?: string }).message || "Could not save this schedule change."); }
     finally { setWorking(false); }
   }
@@ -62,29 +76,38 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
         {editable && <button type="button" className="button" disabled={!candidates.length} onClick={() => add(dateKey(month))}>Schedule work</button>}
       </div>
     </div>
-    {selection && <form className="form-grid" onSubmit={(event) => void save(event, (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove")}>
-      <label>Project and phase<select required value={selection.phaseId} disabled={Boolean(selection.id)}
-        onChange={(event) => {
-          const candidate = candidates.find((item) => item.phaseId === event.target.value);
-          if (!candidate) return;
-          const { events: _, ...context } = candidate;
-          setSelection({ ...selection, ...context });
-        }}>
-        {candidates.map((item) => <option key={item.phaseId} value={item.phaseId}>{item.projectName} · {item.phaseName}</option>)}
-      </select></label>
-      <label>Activity<select value={selection.activity} onChange={(event) => setSelection({ ...selection, activity: event.target.value as ScheduledActivity })}>
-        {scheduledActivities.map((activity) => <option key={activity}>{activity}</option>)}
-      </select></label>
-      <label>Date<input required type="date" value={selection.date} onChange={(event) => setSelection({ ...selection, date: event.target.value })} /></label>
-      <label>Local time<input type="time" value={selection.time} onChange={(event) => setSelection({ ...selection, time: event.target.value })} /></label>
-      <label className="wide">Notes<textarea maxLength={500} rows={2} value={selection.notes} onChange={(event) => setSelection({ ...selection, notes: event.target.value })} /></label>
-      <div className="actions">
-        <button className="button" disabled={working}>Save</button>
-        {selection.id && <button value="remove" className="button secondary" disabled={working}>Remove event</button>}
-        <button type="button" className="button secondary" disabled={working} onClick={() => setSelection(null)}>Cancel</button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </form>}
+    {selection && <dialog ref={dialog} className="editor" aria-labelledby={dialogTitleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!working) closeEditor();
+      }}>
+      <form onSubmit={(event) => void save(event, (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove")}>
+        <header><h2 id={dialogTitleId}>{selection.id ? "Edit scheduled work" : "Schedule work"}</h2></header>
+        <div className="form-grid">
+          <label className="wide">Project and phase<select required value={selection.phaseId} disabled={working || Boolean(selection.id)}
+            onChange={(event) => {
+              const candidate = candidates.find((item) => item.phaseId === event.target.value);
+              if (!candidate) return;
+              const { events: _, ...context } = candidate;
+              setSelection({ ...selection, ...context });
+            }}>
+            {candidates.map((item) => <option key={item.phaseId} value={item.phaseId}>{item.projectName} · {item.phaseName}</option>)}
+          </select></label>
+          <label className="wide">Activity<select value={selection.activity} disabled={working} onChange={(event) => setSelection({ ...selection, activity: event.target.value as ScheduledActivity })}>
+            {scheduledActivities.map((activity) => <option key={activity}>{activity}</option>)}
+          </select></label>
+          <label>Date<input required type="date" value={selection.date} disabled={working} onChange={(event) => setSelection({ ...selection, date: event.target.value })} /></label>
+          <label>Local time<input type="time" value={selection.time} disabled={working} onChange={(event) => setSelection({ ...selection, time: event.target.value })} /></label>
+          <label className="wide"><span>Notes</span><textarea maxLength={500} rows={3} value={selection.notes} disabled={working} onChange={(event) => setSelection({ ...selection, notes: event.target.value })} /></label>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        <footer>
+          <button type="button" className="button secondary" disabled={working} onClick={closeEditor}>Cancel</button>
+          <button type="submit" className="button" disabled={working}>Save</button>
+          {selection.id && <button type="submit" value="remove" className="button secondary" disabled={working}>Remove event</button>}
+        </footer>
+      </form>
+    </dialog>}
     <div className="table-scroll">
       <div className="phase-calendar-grid" aria-label="Calendar month">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <strong className="calendar-weekday" key={label}>{label}</strong>)}
