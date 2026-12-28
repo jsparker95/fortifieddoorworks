@@ -1262,43 +1262,6 @@ td {
 .compact-record-table td input:not([type="checkbox"]):focus,
 .compact-record-table td select:focus,
 .compact-record-table td textarea:focus { outline: 2px solid #ef6a32; background: #fff; }
-.compact-record-table td textarea { min-width: 220px; min-height: 64px; resize: vertical; }
-.readable-record-scroll { max-height: 70dvh; isolation: isolate; }
-.readable-record-scroll:focus-visible { outline: 2px solid #ef6a32; outline-offset: -2px; }
-.readable-record-scroll .compact-record-table { width: max-content; min-width: 100%; table-layout: auto; }
-.readable-record-scroll .compact-record-table th,
-.readable-record-scroll .compact-record-table td {
-  min-width: 140px; max-width: 260px; padding: 10px 12px;
-  font-size: 12px; line-height: 1.45; overflow-wrap: normal; word-break: normal;
-}
-.readable-record-scroll .compact-record-table th { position: sticky; top: 0; z-index: 2; white-space: normal; }
-.readable-record-scroll .compact-record-table th:first-child,
-.readable-record-scroll .compact-record-table td:first-child {
-  position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 #e6e9ed;
-  width: 132px; min-width: 132px; max-width: 132px;
-}
-.readable-record-scroll .compact-record-table td:first-child input:not([type="checkbox"]) { width: 108px; min-width: 0; }
-.readable-record-scroll .compact-record-table th:first-child { z-index: 3; background: #f8f9fb; }
-.readable-record-scroll .compact-record-table [data-column="width"],
-.readable-record-scroll .compact-record-table [data-column="height"],
-.readable-record-scroll .compact-record-table [data-column="handing"] { min-width: 100px; }
-.readable-record-scroll .compact-record-table td input:not([type="checkbox"]),
-.readable-record-scroll .compact-record-table td select { min-width: 100px; padding: 6px; }
-.readable-record-scroll .compact-record-table td textarea { width: 240px; padding: 6px; }
-.schedule-grid-scroll .compact-record-table th,
-.schedule-grid-scroll .compact-record-table td { padding: 5px 8px; }
-
-.schedule-grid-scroll .compact-record-table :is(
-  [data-column="width"], [data-column="height"], [data-column="depth"],
-  [data-column="qty"], [data-column="frameCount"], [data-column="lineQty"],
-  [data-column="deleted"], [data-column="veSelected"]
-) { min-width: 66px; }
-.schedule-grid-scroll .compact-record-table :is(
-  [data-column="width"], [data-column="height"], [data-column="qty"]
-) input:not([type="checkbox"]) { min-width: 48px; }
-.schedule-grid-scroll .compact-record-table :is(
-  [data-column="selectedComponent"], [data-column="component"], [data-column="veComponent"], [data-column="partName"]
-) { min-width: 180px; }
 tr:last-child td {
   border-bottom: 0;
 }
@@ -2642,7 +2605,7 @@ th,
   .project-file-preview { height: 52dvh; margin-bottom: 10px; }
   .project-file-sidebar { overflow: visible; }
 }
-.content.phase-workspace-content { padding-block-start: 12px; }
+.content.phase-workspace-content { padding-block-start: 12px; container: phase-content / inline-size; }
 .phase-workspace-header,
 .phase-workspace-title {
   display: flex;
@@ -2680,7 +2643,119 @@ th,
 .frame-schedule-toolbar .search svg { flex-shrink: 0; }
 .frame-schedule-toolbar .search input { min-width: 0; min-height: 36px; }
 .frame-schedule-actions > .button { flex-shrink: 0; }
-.tabs.phase-workspace-tabs { margin-block: 4px 8px; }
+.tabs.phase-workspace-tabs {
+  flex-wrap: wrap;
+  gap: 0 clamp(10px, 2cqi, 23px);
+  margin-block: 4px 8px;
+}
+.phase-workspace-tabs > button { padding-block: 10px; }
+.phase-schedule-scroll { overflow-x: clip; }
+.phase-schedule-table { table-layout: fixed; width: 100%; }
+.phase-schedule-table :is(th, td) {
+  min-width: 0;
+  padding: 3px 4px;
+  font-size: 11px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.phase-schedule-table th { padding-block: 5px; }
+.phase-schedule-table :is(td input:not([type="checkbox"]), td select, td textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 3px;
+  font: inherit;
+}
+.phase-schedule-table :is(td input:not([type="checkbox"]), td select) { text-overflow: ellipsis; }
+.phase-schedule-table td textarea { display: block; resize: vertical; }
+.phase-schedule-table td textarea:focus { min-height: 56px; }
+.phase-schedule-table .inline-draft-cell { padding: 3px 4px !important; }
+.phase-schedule-table .inline-add-row input:not([type="checkbox"]) { height: auto; }
+.phase-schedule-table td input[type="checkbox"] { margin: 2px 0; }
+.phase-stacked-table th:is([data-column="width"], [data-column="height"], [data-column="depth"], [data-column="qty"], [data-column="pr"]) { width: 3.5%; }
+.phase-stacked-table th:is([data-column="deleted"], [data-column="fire"], [data-column="frameCount"], [data-column="lineQty"]) { width: 4.5%; }
+.phase-stacked-table th:is([data-column="frameType"], [data-column="partName"], [data-column="selectedComponent"], [data-column="component"], [data-column="veComponent"]) { width: 10%; }
+.phase-schedule-table th.schedule-row-actions { width: 58px; }
+.phase-schedule-table .phase-row-actions .icon-button { padding: 4px; }
+.phase-schedule-table .phase-row-actions .row-actions { flex-wrap: wrap; gap: 0; }
+.phase-schedule-table .phase-review-action { color: #38684b; }
+.phase-schedule-table .row-source-badge { white-space: normal; padding: 1px 4px; }
+.phase-schedule-table .hardware-column-heading { flex-wrap: wrap; gap: 0; }
+.phase-schedule-table .hardware-column-help > button { width: 18px; height: 18px; }
+.phase-cell-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.phase-cell-label, .phase-hardware-sort-controls { display: none; }
+.phase-milestone-table th:first-child { width: 9%; }
+.phase-milestone-table td:first-child { position: static; }
+.phase-milestone-table td input[type="date"] { margin-top: 2px; }
+.phase-workspace-content :is(.install-estimator, .efficiency-summary) table { table-layout: fixed; }
+.phase-workspace-content :is(.install-estimator, .efficiency-summary) :is(th, td) {
+  min-width: 0;
+  padding: 5px 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.phase-workspace-content .install-estimator input { width: 100%; min-width: 0; }
+.phase-workspace-content .takeoff-grid th { white-space: normal; }
+.phase-workspace-content .section-heading { flex-wrap: wrap; }
+.phase-workspace-content .phase-calendar-grid { min-width: 0; }
+.phase-workspace-content .calendar-weekday { padding-inline: 0; }
+@container phase-content (max-width: 960px) {
+  .phase-hardware-sort-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .phase-hardware-sort-controls label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+  .phase-hardware-sort-controls select { min-width: 0; padding: 4px; }
+  .phase-stacked-table, .phase-stacked-table tbody { display: block; }
+  .phase-stacked-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .phase-stacked-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+    gap: 4px 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .phase-stacked-table tbody tr:nth-child(even) { background: #f8f9fb; }
+  .phase-stacked-table tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+  }
+  .phase-stacked-table .phase-cell-label { display: block; font-size: 10px; font-weight: 650; color: var(--muted); }
+  .phase-stacked-table .phase-cell-content { width: 100%; min-width: 0; }
+  .phase-stacked-table .phase-cell-value { display: block; }
+  .phase-stacked-table .phase-row-actions { justify-content: end; }
+  .phase-stacked-table .phase-row-actions .icon-button { min-width: 28px; min-height: 28px; }
+  .phase-stacked-table .inline-draft-cell { padding: 2px 0 !important; }
+  .phase-stacked-table :is(.phase-draft-calculated, .inline-draft-actions) { display: none; }
+}
+@container phase-content (max-width: 540px) {
+  .phase-calendar .calendar-event { margin-inline: 1px; }
+}
 .dashboard-detail-panel { margin-block-start: 16px; padding: 18px; }
 .dashboard-detail-panel dl { gap: 32px; }
 .dashboard-detail-panel dd { margin: 4px 0 0; font-size: 1.6rem; font-weight: 700; }

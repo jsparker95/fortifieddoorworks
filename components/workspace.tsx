@@ -1955,19 +1955,20 @@ export default function Workspace() {
       const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
       if (!kind || !field) {
         const text = typeof value === "boolean" ? (value ? "Yes" : "No") : str(value);
-        return text || <span className="faint">—</span>;
+        return text ? <span className="phase-cell-value" title={text}>{text}</span> : <span className="faint">—</span>;
       }
       const choices = optionsForCell(row, field);
       if (field.type === "checkbox") return <input type="checkbox" aria-label={`Edit ${label}`} checked={!!value} disabled={busy} onChange={(event) => void saveGridCell(kind, row, key, event.target.checked)} />;
       const editorProps = {
         "aria-label": `Edit ${label}`,
+        title: String(value ?? "") || undefined,
         disabled: busy,
         defaultValue: String(value ?? ""),
         onBlur: (event: FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
           if (event.currentTarget.value !== String(value ?? "")) void saveGridCell(kind, row, key, event.currentTarget.value);
         },
       };
-      if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} rows={2} />;
+      if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} rows={1} />;
       if (choices) return <select key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
       return <input key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
     };
@@ -2011,14 +2012,28 @@ export default function Workspace() {
             )}
           </div>
         )}
+        {kind === "hardware" && (
+          <div className="phase-hardware-sort-controls">
+            <label>Sort by
+              <select aria-label="Sort hardware rows by" value={hardwareSort.key} onChange={(event) => setHardwareSort({ key: event.target.value, direction: "asc" })}>
+                {columns.map(column => <option key={column.key} value={column.key}>{column.label}</option>)}
+              </select>
+            </label>
+            <button type="button" className="button secondary"
+              onClick={() => setHardwareSort(current => ({ ...current, direction: current.direction === "asc" ? "desc" : "asc" }))}>
+              {hardwareSort.direction === "asc" ? "Ascending" : "Descending"}
+            </button>
+            <HardwareVeHelp />
+          </div>
+        )}
         <InfiniteRecordTable
           key={JSON.stringify([active?.id, active?.data.activePhaseId, section, tableQuery, kind === "hardware" ? hardwareSort : null])}
           rows={sorted}
-          className={wideGrid ? "table-scroll readable-record-scroll schedule-grid-scroll" : "table-scroll"}
+          className="table-scroll phase-schedule-scroll"
           label={framesGrid ? "Frame schedule" : `${section} schedule`}
         >
           {(visibleRows) => <>
-          <table className="record-entry-table compact-record-table">
+          <table className={`record-entry-table compact-record-table phase-schedule-table${wideGrid ? " phase-stacked-table" : ""}`}>
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -2042,16 +2057,19 @@ export default function Workspace() {
                 <tr key={r.id} className={r.deleted ? "excluded" : ""}>
                   {columns.map((c, i) => (
                     <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
-                      {renderCell(r, c)}
-                      {i === 0 && r.reviewState === "ai-draft" && <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>}
+                      {wideGrid && <span className="phase-cell-label">{c.label}</span>}
+                      <div className="phase-cell-content">
+                        {renderCell(r, c)}
+                        {i === 0 && r.reviewState === "ai-draft" && <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>}
+                      </div>
                     </td>
                   ))}
-                  {doorsGrid && <td><button className="icon-button" aria-label={`Edit door ${r.name}`}
+                  {doorsGrid && <td className="phase-row-actions"><button className="icon-button" aria-label={`Edit door ${r.name}`}
                     onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
                   {kind && (
-                    <td>
+                    <td className="phase-row-actions">
                       <div className="row-actions">
-                        {r.reviewState === "ai-draft" && <button className="button secondary row-review-button" disabled={busy} onClick={() => void markCandidateReviewed(kind, r)}><Check size={14} /> Mark reviewed</button>}
+                        {r.reviewState === "ai-draft" && <button type="button" className="icon-button phase-review-action" aria-label="Mark reviewed" title="Mark reviewed" disabled={busy} onClick={() => void markCandidateReviewed(kind, r)}><Check size={14} /></button>}
                         <button
                           className="icon-button"
                           aria-label={
@@ -2088,15 +2106,18 @@ export default function Workspace() {
                   {columns.map((column, index) => {
                     const fieldKey = column.key;
                     const field = column.calculated ? undefined : draftFields.find((item) => item.key === fieldKey);
-                    if (!field) return <td key={column.key}>{index === 0 ? null : <span className="faint">—</span>}</td>;
+                    if (!field) return <td key={column.key} className="phase-draft-calculated">{index === 0 ? null : <span className="faint">—</span>}</td>;
                     const value = draft[fieldKey];
                     const choices = optionsForCell(draft, field);
                     const listId = `inline-${kind}-${fieldKey}`;
                     return <td key={column.key} className={`inline-draft-cell${index === 0 ? " strong" : ""}`}>
+                      {wideGrid && <span className="phase-cell-label">{column.label}</span>}
+                      <div className="phase-cell-content">
                       {field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
                         <input aria-label={field.label} type={field.type === "number" ? "number" : "text"} min={field.type === "number" ? 0 : undefined} step="any" list={choices ? listId : undefined} value={String(value ?? "")} disabled={busy} onChange={(event) => updateDraft(fieldKey, field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }} />
                         {choices && <datalist id={listId}>{choices.map((option) => <option key={option} value={option} />)}</datalist>}
                       </>}
+                      </div>
                     </td>;
                   })}
                   <td className="inline-draft-actions" />
@@ -3228,8 +3249,8 @@ export default function Workspace() {
                       </button>
                     )}
                   </div>
-                  <div className="table-scroll production">
-                    <table>
+                  <div className="table-scroll production phase-schedule-scroll">
+                    <table className="phase-schedule-table phase-stacked-table phase-milestone-table">
                       <thead>
                         <tr>
                           <th>Opening</th>
@@ -3247,13 +3268,16 @@ export default function Workspace() {
                           )
                           .map((o) => (
                             <tr key={o.id}>
-                              <td className="strong">{o.name}</td>
+                              <td className="strong" data-column="name"><span className="phase-cell-label">Opening</span><span className="phase-cell-value">{o.name}</span></td>
                               {productionStages.map((s) => {
-                                if (fulfillmentMode && !fulfillmentApplies(o, fulfillmentItemForStage(s))) return <td key={s}>—</td>;
+                                const label = <span className="phase-cell-label">{s}</span>;
+                                if (fulfillmentMode && !fulfillmentApplies(o, fulfillmentItemForStage(s))) return <td key={s}>{label}<span className="faint">—</span></td>;
                                 const date =
                                   active.data.milestones[o.id]?.[s] || "";
                                 return (
                                   <td key={s}>
+                                    {label}
+                                    <div className="phase-cell-content">
                                     <input
                                       aria-label={`${o.name}: ${s}`}
                                       type="checkbox"
@@ -3295,6 +3319,7 @@ export default function Workspace() {
                                         }
                                       />
                                     )}
+                                    </div>
                                   </td>
                                 );
                               })}
