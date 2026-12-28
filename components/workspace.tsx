@@ -1423,7 +1423,8 @@ export default function Workspace() {
     }
   }
   async function saveScheduleEvent(projectId: string, phaseId: string, event: PhaseScheduleEvent, remove = false) {
-    if (!validScheduleEvent(event) || !(demo || role === "global_admin" || role === "manager")) throw new Error("You cannot edit this schedule.");
+    if (!(demo || role === "global_admin" || role === "manager")) throw new Error("You cannot edit this schedule.");
+    if (remove ? !event.id : !validScheduleEvent(event)) throw new Error("This schedule entry is invalid.");
     const current = activeRef.current?.id === projectId ? activeRef.current : projects.find((project) => project.id === projectId);
     if (!current) throw new Error("The project no longer exists.");
     const data = persistActivePhase(current.data);
