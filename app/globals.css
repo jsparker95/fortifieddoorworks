@@ -954,9 +954,9 @@ progress::-moz-progress-bar {
 .phase-list-copy { display: grid; gap: 4px; flex: 1; }
 .phase-list-copy strong { font-size: 14px; }
 .phase-list-copy small { color: #78848e; font-size: 11px; }
-.phase-actions { position: relative; flex: 0 0 auto; }
-.phase-actions-trigger.icon-button { width: 44px; height: 44px; padding: 0; }
-.phase-actions-panel {
+.overflow-actions { position: relative; flex: 0 0 auto; }
+.overflow-actions-trigger.icon-button { width: 44px; height: 44px; padding: 0; }
+.overflow-actions-panel {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: calc(100% + 4px);
@@ -969,7 +969,12 @@ progress::-moz-progress-bar {
   background: var(--surface);
   box-shadow: 0 8px 22px rgb(23 33 44 / 12%);
 }
-.phase-actions-panel button {
+.overflow-actions-below .overflow-actions-trigger.icon-button { width: 38px; height: 38px; }
+.overflow-actions-below .overflow-actions-panel {
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+}
+.overflow-actions-panel button {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -983,9 +988,9 @@ progress::-moz-progress-bar {
   text-align: start;
   cursor: pointer;
 }
-.phase-actions-panel button:enabled:hover { background: var(--bg); }
-.phase-actions-panel .phase-actions-delete { color: #a33c35; }
-.phase-actions-panel button:disabled { opacity: .55; cursor: default; }
+.overflow-actions-panel button:enabled:hover { background: var(--bg); }
+.overflow-actions-panel .overflow-actions-delete { color: #a33c35; }
+.overflow-actions-panel button:disabled { opacity: .55; cursor: default; }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -2637,11 +2642,44 @@ th,
   .project-file-preview { height: 52dvh; margin-bottom: 10px; }
   .project-file-sidebar { overflow: visible; }
 }
-.phase-workspace-header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.phase-workspace-header .page-heading { flex: 1 1 620px; margin-block: 3px 6px; }
-.phase-workspace-header .back-link { margin: 0; padding: 4px 0; }
-.phase-workspace-header .project-phase-title { font-size: clamp(1.18rem, 2.3vw, 1.7rem); }
-.phase-workspace-header .page-heading p { margin-block: 4px 0; }
+.content.phase-workspace-content { padding-block-start: 12px; }
+.phase-workspace-header,
+.phase-workspace-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.phase-workspace-header { justify-content: space-between; }
+.phase-workspace-header .actions { align-items: center; flex-wrap: wrap; }
+.phase-workspace-header .back-link { margin: 0 5px 0 0; padding: 4px 0; }
+.phase-workspace-header .project-phase-title {
+  font-size: clamp(1.18rem, 2.3vw, 1.7rem);
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.frame-schedule-panel { overflow: visible; }
+.frame-schedule-panel > .table-scroll { border-radius: 0 0 8px 8px; }
+.table-toolbar.frame-schedule-toolbar {
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 9px 16px;
+}
+.frame-schedule-heading,
+.frame-schedule-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+}
+.frame-schedule-heading { flex-wrap: wrap; }
+.frame-schedule-actions { flex: 1 1 375px; justify-content: flex-end; min-width: 0; gap: 8px; }
+.frame-schedule-toolbar .search {
+  flex: 0 1 340px;
+  min-width: 0;
+}
+.frame-schedule-toolbar .search svg { flex-shrink: 0; }
+.frame-schedule-toolbar .search input { min-width: 0; min-height: 36px; }
+.frame-schedule-actions > .button { flex-shrink: 0; }
 .tabs.phase-workspace-tabs { margin-block: 4px 8px; }
 .phase-fit-scroll { max-height: 74dvh; }
 .phase-fit-scroll .phase-fit-table { width: 100%; min-width: 690px; table-layout: fixed; font-size: .75rem; }
