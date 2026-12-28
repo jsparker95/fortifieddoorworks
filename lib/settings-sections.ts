@@ -15,6 +15,7 @@ export const settingsCategories = [
   "Door modifications",
   "Material reference",
   "Project statuses",
+  "AI Prompts",
 ] as const;
 
 export type SettingsCategory = (typeof settingsCategories)[number];

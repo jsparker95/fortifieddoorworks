@@ -65,6 +65,7 @@ import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { Editor } from "./editor";
+import { ExtractionPromptSettings } from "./extraction-prompt-settings";
 import { ProjectStatusSettings } from "./project-status-settings";
 import { defaultProjectStatuses, projectStatusLabel, type ProjectStatus } from "@/lib/project-statuses";
 import { fulfillmentFields, fulfillmentModes, isFulfillmentMode, projectFulfillment } from "@/lib/project-fulfillment";
@@ -1586,7 +1587,7 @@ export default function Workspace() {
             {
               key: "category",
               label: "Category",
-              options: [...settingsCategories],
+              options: settingsCategories.filter((category) => category !== "AI Prompts" && category !== "Project statuses"),
               required: true,
             },
             { key: "value", label: "Value", required: true },
@@ -2538,7 +2539,7 @@ export default function Workspace() {
                     Shared options for door schedules, frames, and hardware.
                   </p>
                 </div>
-                {cat !== "Project statuses" && <button
+                {cat !== "Project statuses" && cat !== "AI Prompts" && <button
                   className="button"
                   onClick={() => settingsEditor("catalogs")}
                 >
@@ -2558,12 +2559,12 @@ export default function Workspace() {
                     >
                       {c}
                       <span>
-                        {c === "Project statuses" ? projectStatuses.length : catalogs.filter((x) => x.category === c).length}
+                        {c === "Project statuses" ? projectStatuses.length : c === "AI Prompts" ? 5 : catalogs.filter((x) => x.category === c).length}
                       </span>
                     </button>
                   ))}
                 </nav>
-                {cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
+                {cat === "AI Prompts" ? <ExtractionPromptSettings demo={demo} writable={demo || role === "manager" || role === "global_admin"} /> : cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
                   writable={demo || role === "manager" || role === "global_admin"}
                   onChange={(entry) => {
                     setProjectStatuses((rows) => [...rows.filter((row) => row.id !== entry.id), entry]

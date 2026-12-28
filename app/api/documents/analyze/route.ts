@@ -4,6 +4,7 @@ import { documentExtraction } from "@/workflows/document-extraction";
 import { workerClient, updateJob, PUBLICATION_VERSION } from "@/lib/drawing-takeoff/job-store";
 import { phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import { hasExplicitExtractionRequest } from "@/lib/drawing-takeoff/start-request";
+import { extractionPromptSnapshot } from "@/lib/extraction-prompts";
 import type { ProjectPhase } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -17,7 +18,7 @@ async function authorize(request: Request, documentId: string, projectId: string
   if (authError || !auth.user) throw new Error("Your session expired. Sign in again.");
   const [{ data: project }, { data: document }] = await Promise.all([
     client.from("projects").select("data").eq("id", projectId).single(),
-    client.from("project_documents").select("id").eq("id", documentId).eq("project_id", projectId).single(),
+    client.from("project_documents").select("id").eq("id", documentId).eq("project_id", projectId).is("archived_at", null).single(),
   ]);
   const phase = (project?.data?.phases as ProjectPhase[] | undefined)?.find(p => p.id === phaseId);
   if (!phase || !document) throw new Error("Document or phase not found, or access denied.");
@@ -41,10 +42,13 @@ export async function POST(request: Request) {
       && JSON.stringify(prior.manual_pages) === JSON.stringify(pages);
     let job = prior;
     if (!resume) {
+      const prompts = await db.from("extraction_prompts").select("task,instructions,version");
+      if (prompts.error) throw prompts.error;
+      const prompt_snapshot = extractionPromptSnapshot(prompts.data);
       const rows = ["openings", "walls", "doorTypes", "hardware"].flatMap(kind => phase.data[kind as keyof typeof phase.data] as Array<Record<string, unknown>> || []);
       const onlyThisDocumentDrafts = rows.length > 0 && rows.every(row => row.sourceDocumentId === body.documentId && row.reviewState === "ai-draft");
       const result = await db.from("document_extraction_jobs").insert({ document_id: body.documentId, project_id: body.projectId, phase_id: body.phaseId,
-        created_by: user.id, actor_email: user.email, manual_pages: pages,
+        created_by: user.id, actor_email: user.email, manual_pages: pages, prompt_snapshot,
         import_enabled: !phaseHasTakeoffData(phase.data) || onlyThisDocumentDrafts }).select().single();
       if (result.error) {
         if (result.error.code === "23505") {
