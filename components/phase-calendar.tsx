@@ -149,7 +149,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
                 : "";
               const label = [multiDay ? event.activity : activity, context, range].filter(Boolean).join(" · ");
               return <button type="button" className={multiDay ? "calendar-event calendar-event-span" : "calendar-event"}
-                key={`${event.projectId}/${event.phaseId}/${event.id}`} disabled={!editable} aria-label={label}
+                key={`${event.projectId}/${event.phaseId}/${event.id}`} data-activity={event.activity} disabled={!editable} aria-label={label}
                 title={[label, !phaseId ? event.notes : ""].filter(Boolean).join("\n")}
                 style={{
                   gridColumn: `${firstColumn + 1} / ${afterLastColumn + 1}`,
