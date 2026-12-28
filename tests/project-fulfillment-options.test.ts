@@ -36,3 +36,19 @@ test("project fulfillment options survive normalization, phase changes, saves, a
   assert.equal(split.data.delivering, true);
   assert.equal(split.data.installing, true);
 });
+
+test("explicit Will Call survives a split and ambiguous legacy combinations require a selection", async () => {
+  const { projectFulfillment } = await import("../lib/project-fulfillment");
+  const project = newProject();
+  assert.equal(projectFulfillment(project.data), undefined);
+  assert.equal(projectFulfillment({ installing: true, delivering: true }), undefined);
+  assert.equal(projectFulfillment({ installing: true }), "Install");
+  assert.equal(projectFulfillment({ delivering: true }), "Deliver");
+  project.data.fulfillmentMode = "Will Call";
+  const phase = project.data.phases![0];
+  project.data.openings = Array.from({ length: 36 }, (_, index) => ({ id: String(index), name: String(index) }));
+  phase.data.openings = structuredClone(project.data.openings);
+  const split = makeSplit(project, "A", "B", ["31", "32", "33", "34", "35"]);
+  assert.deepEqual(split.data.phases!.map((item) => item.data.openings.length), [31, 5]);
+  assert.equal(selectPhase(split, split.data.phases![1].id).data.fulfillmentMode, "Will Call");
+});

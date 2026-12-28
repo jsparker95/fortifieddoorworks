@@ -1,3 +1,4 @@
+import { fulfillmentFields } from "./project-fulfillment";
 import { activePhase, persistActivePhase } from "./phases";
 import type { Project, ProjectData, ProjectPhase, PhaseContent } from "./types";
 
@@ -43,8 +44,7 @@ export function duplicateProject(source: Project): {
   const selected = activePhase(original);
   const duplicatedData: ProjectData = {
     ...content(selected.data, selected.id),
-    delivering: original.delivering === true,
-    installing: original.installing === true,
+    ...fulfillmentFields(original),
     phases,
     activePhaseId: phaseId(selected.id),
     phaseHistory: (original.phaseHistory || []).map((event) => {
@@ -71,6 +71,7 @@ export function duplicateProject(source: Project): {
       id: crypto.randomUUID(),
       name: `${source.name} — copy`,
       status: "Planning",
+      substatus_id: null,
       source_id: null,
       data: duplicatedData,
       version: 1,

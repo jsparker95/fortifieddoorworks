@@ -91,7 +91,9 @@ export function Editor({
         </header>
         <PlanSourceDetails source={initial} />
         <div className={`form-grid${singleColumn ? " form-grid-single-column" : ""}`}>
-          {fields.filter((f) => !f.visibleWhen || row[f.visibleWhen.key] === f.visibleWhen.value).map((f) => (
+          {fields.filter((f) => !f.visibleWhen || row[f.visibleWhen.key] === f.visibleWhen.value).map((f) => {
+            const choices = f.dependsOn ? f.dependsOn.choices[String(row[f.dependsOn.key] || "")] || [] : f.choices;
+            return (
             <label key={f.key} className={f.type === "textarea" ? "wide" : ""}>
               <span>
                 {f.label}
@@ -110,6 +112,16 @@ export function Editor({
                   value={String(row[f.key] || "")}
                   onChange={(e) => setRow({ ...row, [f.key]: e.target.value })}
                 />
+              ) : choices ? (
+                <select value={String(row[f.key] ?? "")} required={f.required} disabled={choices.length === 0}
+                  onChange={(event) => {
+                    const next = { ...row, [f.key]: event.target.value };
+                    for (const dependent of fields.filter((field) => field.dependsOn?.key === f.key)) next[dependent.key] = "";
+                    setRow(next);
+                  }}>
+                  <option value="">Select {f.label.toLowerCase()}</option>
+                  {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
               ) : f.options ? (
                 <>
                   <input
@@ -147,7 +159,8 @@ export function Editor({
                 />
               )}
             </label>
-          ))}
+            );
+          })}
         </div>
         {(error || externalError) && (
           <p role="alert" className="error">

@@ -14,6 +14,7 @@ export const settingsCategories = [
   "Frame modifications",
   "Door modifications",
   "Material reference",
+  "Project statuses",
 ] as const;
 
 export type SettingsCategory = (typeof settingsCategories)[number];

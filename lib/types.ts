@@ -1,3 +1,4 @@
+import type { FulfillmentMode } from "./project-fulfillment";
 import type { CloseoutLetter } from "./contractor-documents";
 
 export type Row = {
@@ -117,6 +118,7 @@ export type ProductionWorkSession = {
 };
 export type ProjectData = PhaseContent & {
   /** Project-level fulfillment scope; stored in the existing project JSON column. */
+  fulfillmentMode?: FulfillmentMode;
   delivering?: boolean;
   installing?: boolean;
   closeoutLetter?: CloseoutLetter;
@@ -136,6 +138,7 @@ export type Project = {
   scope: string;
   cuts: string;
   status: string;
+  substatus_id?: string | null;
   source_id: string | null;
   data: ProjectData;
   version: number;
