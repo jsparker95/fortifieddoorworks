@@ -9,6 +9,8 @@ export type Field = {
   required?: boolean;
   visibleWhen?: { key: string; value: string };
 };
+const uniqueOptions = (values: string[]) => [...new Set(values.filter((value) => value.trim()))];
+
 export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor[] = []): Field[] {
   const options = (category: string) =>
     c.filter((c) => c.category === category).map((c) => c.value);
@@ -83,7 +85,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     {
       key: "wall",
       label: "Wall type",
-      options: [...d.walls.map((w) => String(w.name)), "NA"],
+      options: uniqueOptions([...d.walls.map((w) => String(w.name ?? "")), "NA"]),
       required: true,
     },
     { key: "handing", label: "Handing", options: [...new Set([...options("Handing"), "LH", "RH", "LHR", "RHR"])] },
@@ -99,7 +101,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     {
       key: "doorType",
       label: "Door schedule type",
-      options: [...d.doorTypes.map((t) => String(t.name)), "NA"],
+      options: uniqueOptions([...d.doorTypes.map((t) => String(t.name ?? "")), "NA"]),
       required: true,
     },
     {
@@ -113,7 +115,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     {
       key: "group",
       label: "Hardware group",
-      options: [...new Set(d.hardware.map((h) => String(h.group)))],
+      options: uniqueOptions(d.hardware.map((h) => String(h.group ?? ""))),
       required: true,
     },
     { key: "notes", label: "Notes", type: "textarea" },

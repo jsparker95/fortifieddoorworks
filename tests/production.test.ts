@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { derive, hardwareReviewRows, phaseReviewCounts } from "../lib/production";
+import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows } from "../lib/production";
 import { emptyData, Project } from "../lib/types";
 import { fields } from "../lib/fields";
+import { replacePhaseRow } from "../lib/phases";
 function sample() {
   const d = emptyData();
   d.walls = [{ id: "w", name: "W1", size: "575" }];
@@ -123,6 +124,54 @@ test("missing door rating falls back to opening rating", () => {
   d.doorTypes[0].fire = "";
   assert.equal(derive(d).doors[0].fire, "20 Min");
 });
+test("schedule rows use workbook lookups while production keeps opening-specific overrides", () => {
+  const data = sample();
+  data.openings[0] = {
+    ...data.openings[0], wall: "w1", doorType: "wd", sourceDocumentId: "pdf", doorMaterial: "Drawing material",
+  };
+  data.openings.push({
+    ...data.openings[0], id: "excluded", name: "102", deleted: true, doorType: "NA",
+  });
+  data.doorTypes[0].window = "Lite";
+  data.doorTypes[0].pr = "Special";
+  data.hardware[0].doorPrep = "PREP";
+  data.hardware.push({ id: "draft-hw", group: "1", frameMod: "Draft mod", reviewState: "ai-draft" });
+
+  const schedule = phaseScheduleRows(data);
+  assert.equal(schedule.frames[0].depth, "575");
+  assert.equal(schedule.frames[0].accessories, "EPT, Draft mod");
+  assert.equal(schedule.doors[0].material, "PSWO Door");
+  assert.equal(schedule.doors[0].fire, "45 Min");
+  assert.equal(schedule.doors[0].window, "Lite");
+  assert.equal(schedule.doors[0].pr, "Special");
+  assert.equal(schedule.doors[0].partName, "PSWO Door 3070 L MB Lite 45 Min PREP");
+  assert.equal(schedule.doors[1].fire, "20 Min");
+  assert.equal(schedule.doors[1].material, "");
+  assert.equal(schedule.doors[1].deleted, true);
+
+  const production = derive(data);
+  assert.equal(production.frames[0].accessories, "EPT");
+  assert.equal(production.doors[0].material, "Drawing material");
+  assert.equal(production.doors[0].fire, "20 Min");
+  assert.equal(production.hardware[0].frameCount, 1);
+  assert.equal(production.hardware[0].lineQty, 3);
+});
+
+test("renaming wall and door type records updates existing opening dropdown values", () => {
+  const data = sample();
+  data.openings[0].wall = "w1";
+  data.openings[0].doorType = "wd";
+  const wall = data.walls[0];
+  const type = data.doorTypes[0];
+  const renamedWall = replacePhaseRow(data, "walls", wall, { ...wall, name: "W2" });
+  const renamedBoth = replacePhaseRow(renamedWall, "doorTypes", type, { ...type, name: "DT-2" });
+  assert.equal(renamedBoth.openings[0].wall, "W2");
+  assert.equal(renamedBoth.openings[0].doorType, "DT-2");
+  assert.deepEqual(fields("openings", renamedBoth, []).find((field) => field.key === "wall")?.options, ["W2", "NA"]);
+  assert.deepEqual(fields("openings", renamedBoth, []).find((field) => field.key === "doorType")?.options, ["DT-2", "NA"]);
+  assert.equal(phaseScheduleRows(renamedBoth).frames[0].depth, "575");
+});
+
 test("warns on unresolved references and duplicate marks", () => {
   const d = sample();
   d.openings.push({ ...d.openings[0], id: "duplicate" });

@@ -11,7 +11,10 @@ export const openingHasDoor = (row: Row) => {
 export const eligible = (r: Row) => !r.deleted && r.reviewState !== "ai-draft" && !!str(r.name).trim();
 /** The Hardware tab includes drafts for review; production totals still use derive(). */
 export function hardwareReviewRows(data: Pick<ProjectData, "hardware">, computedHardware: Row[]): Row[] {
-  return [...computedHardware, ...data.hardware.filter((row) => row.reviewState === "ai-draft")];
+  const drafts = data.hardware
+    .filter((row) => row.reviewState === "ai-draft")
+    .map((row) => ({ ...row, ...selectedHardware(row) }));
+  return [...computedHardware, ...drafts];
 }
 /** Review counts include saved drafts even though production totals exclude them. */
 export function phaseReviewCounts(data: ProjectData) {
@@ -20,89 +23,100 @@ export function phaseReviewCounts(data: ProjectData) {
   return { openings: data.openings.filter(row => !row.deleted).length, drafts,
     totalDrafts: kinds.reduce((sum, kind) => sum + drafts[kind], 0) };
 }
+const key = (value: unknown) => str(value).toLowerCase();
+
+function definitions(rows: Row[]) {
+  const byName = new Map<string, Row>();
+  for (const row of rows) {
+    const name = key(row.name);
+    if (!byName.has(name)) byName.set(name, row);
+  }
+  return byName;
+}
+
+function hardwareGroups(rows: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const group = key(row.group);
+    const members = groups.get(group);
+    if (members) members.push(row);
+    else groups.set(group, [row]);
+  }
+  return groups;
+}
+
+function selectedHardware(row: Row) {
+  return {
+    selectedBrand: row.veSelected ? row.veBrand : row.brand,
+    selectedComponent: row.veSelected ? row.veComponent : row.component,
+  };
+}
+
+function hardwareValues(rows: Row[], field: "frameMod" | "doorMod" | "doorPrep") {
+  return rows.filter((row) => row[field]).map((row) => str(row[field])).join(", ");
+}
+
+function dimensions(opening: Row) {
+  return str(opening.width).replaceAll("/", "") + str(opening.height).replaceAll("/", "");
+}
+
+function frameRow(opening: Row, wall: Row | undefined, hardware: Row[]): Row {
+  const depth = str(wall?.size);
+  const accessories = hardwareValues(hardware, "frameMod");
+  const mods = accessories ? accessories.replaceAll(",", "") + " " : "";
+  const partName = `${dimensions(opening)} ${depth} ${str(opening.handing)} ${mods}${str(opening.frameType)}`;
+  return { ...opening, depth, accessories, partName };
+}
+
+function doorRow(opening: Row, type: Row | undefined, hardware: Row[], material: string, fire: string): Row {
+  const typ = hardwareValues(hardware, "doorMod");
+  const prep = hardwareValues(hardware, "doorPrep");
+  const window = str(type?.window);
+  const partName = [material, dimensions(opening), str(opening.handing), typ, window, fire, prep].join(" ");
+  return { ...opening, brand: str(type?.brand), material, window, fire, pr: str(type?.pr), typ, prep, partName };
+}
+
+/** Schedule views mirror the editable phase records, including draft and excluded openings. */
+export function phaseScheduleRows(data: ProjectData) {
+  const walls = definitions(data.walls);
+  const types = definitions(data.doorTypes);
+  const groups = hardwareGroups(data.hardware);
+  const frames: Row[] = [];
+  const doors: Row[] = [];
+  for (const opening of data.openings) {
+    const hardware = groups.get(key(opening.group)) || [];
+    const type = types.get(key(opening.doorType));
+    frames.push(frameRow(opening, walls.get(key(opening.wall)), hardware));
+    doors.push(doorRow(opening, type, hardware, str(type?.material), str(type?.fire || opening.fire)));
+  }
+  return { frames, doors };
+}
+
 export function derive(data: ProjectData) {
   const openings = data.openings.filter(eligible);
-  const key = (v: unknown) => str(v).toLowerCase();
   const openingKey = (row: Row) => key(row.sourceBuilding ? `${row.sourceBuilding}/${row.name}` : row.name);
-  const walls = new Map(data.walls.filter((row) => row.reviewState !== "ai-draft").map((w) => [key(w.name), w]));
-  const types = new Map(data.doorTypes.filter((row) => row.reviewState !== "ai-draft").map((t) => [key(t.name), t]));
-  const groupCounts = new Map<string, number>(),
-    nameCounts = new Map<string, number>(),
-    groups = new Map<string, Row[]>();
+  const reviewed = (row: Row) => row.reviewState !== "ai-draft";
+  const walls = new Map(data.walls.filter(reviewed).map((w) => [key(w.name), w]));
+  const types = new Map(data.doorTypes.filter(reviewed).map((t) => [key(t.name), t]));
+  const groupCounts = new Map<string, number>();
+  const nameCounts = new Map<string, number>();
   for (const o of openings) {
     groupCounts.set(key(o.group), (groupCounts.get(key(o.group)) || 0) + 1);
     nameCounts.set(openingKey(o), (nameCounts.get(openingKey(o)) || 0) + 1);
   }
-  const reviewedHardware = data.hardware.filter((row) => row.reviewState !== "ai-draft");
-  for (const h of reviewedHardware) {
-    const g = key(h.group);
-    groups.set(g, [...(groups.get(g) || []), h]);
-  }
-  const hardware = reviewedHardware.map(
-    (
-      h,
-    ): Row & {
-      frameCount: number;
-      lineQty: number;
-      selectedBrand: unknown;
-      selectedComponent: unknown;
-    } => {
-      const count = groupCounts.get(key(h.group)) || 0;
-      return {
-        ...h,
-        selectedBrand: h.veSelected ? h.veBrand : h.brand,
-        selectedComponent: h.veSelected ? h.veComponent : h.component,
-        frameCount: count,
-        lineQty: count * Number(h.qty || 0),
-      };
-    },
-  );
-  const frames: Row[] = openings.map((o) => {
-    const wall = walls.get(key(o.wall));
-    const mods = (groups.get(key(o.group)) || [])
-      .filter((h) => h.frameMod)
-      .map((h) => str(h.frameMod))
-      .join(", ");
-    const depth = str(wall?.size);
-    const dims =
-      str(o.width).replaceAll("/", "") + str(o.height).replaceAll("/", "");
-    const partName = `${dims} ${depth} ${str(o.handing)} ${mods ? mods.replaceAll(",", "") + " " : ""}${str(o.frameType)}`;
-    return { ...o, depth, accessories: mods, partName };
+  const reviewedHardware = data.hardware.filter(reviewed);
+  const groups = hardwareGroups(reviewedHardware);
+  const hardware = reviewedHardware.map<Row & ReturnType<typeof selectedHardware> & { frameCount: number; lineQty: number }>((row) => {
+    const count = groupCounts.get(key(row.group)) || 0;
+    return { ...row, ...selectedHardware(row), frameCount: count, lineQty: count * Number(row.qty || 0) };
   });
-  const doors: Row[] = frames.filter(openingHasDoor).map((o) => {
-    const t = types.get(key(o.doorType));
-    const h = groups.get(key(o.group)) || [];
-    const typ = h
-      .filter((h) => h.doorMod)
-      .map((h) => str(h.doorMod))
-      .join(", ");
-    const prep = h
-      .filter((h) => h.doorPrep)
-      .map((h) => str(h.doorPrep))
-      .join(", ");
-    const fire = o.sourceDocumentId ? str(o.fire) : str(t?.fire || o.fire);
-    const material = str(o.doorMaterial || t?.material);
-    const window = str(t?.window);
-    const partName = [
-      material,
-      str(o.width).replaceAll("/", "") + str(o.height).replaceAll("/", ""),
-      str(o.handing),
-      typ,
-      window,
-      fire,
-      prep,
-    ].join(" ");
-    return {
-      ...o,
-      brand: str(t?.brand),
-      material,
-      window,
-      fire,
-      pr: str(t?.pr),
-      typ,
-      prep,
-      partName,
-    };
+  const frames = openings.map((opening) =>
+    frameRow(opening, walls.get(key(opening.wall)), groups.get(key(opening.group)) || []),
+  );
+  const doors = frames.filter(openingHasDoor).map((opening) => {
+    const type = types.get(key(opening.doorType));
+    const fire = opening.sourceDocumentId ? str(opening.fire) : str(type?.fire || opening.fire);
+    return doorRow(opening, type, groups.get(key(opening.group)) || [], str(opening.doorMaterial || type?.material), fire);
   });
   function group(items: Row[]) {
     const grouped = new Map<

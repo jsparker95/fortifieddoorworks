@@ -62,11 +62,13 @@ import {
   persistActivePhase,
   selectPhase,
   resolvePhaseForOpening,
+  replacePhaseRow,
 } from "@/lib/phases";
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import { duplicateProject } from "@/lib/duplicate-project";
-import { derive, hardwareReviewRows, phaseReviewCounts, str } from "@/lib/production";
+import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
+import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { Editor } from "./editor";
 import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
@@ -105,8 +107,8 @@ import {
 } from "@/lib/project-sorting";
 const sections = [
   "Overview",
-  "Walls",
-  "Door types",
+  "Wall Types",
+  "Door Types",
   "Hardware",
   "Frames",
   "Doors",
@@ -117,8 +119,8 @@ const sections = [
   "Label printing",
 ];
 const kindNames: Record<string, Kind> = {
-  Walls: "walls",
-  "Door types": "doorTypes",
+  "Wall Types": "walls",
+  "Door Types": "doorTypes",
   Hardware: "hardware",
 };
 async function readAll(table: string, order: string) {
@@ -515,7 +517,10 @@ export default function Workspace() {
   const productionProgress = fulfillmentMode
     ? (milestoneTotal ? Math.round(100 * modeProgress.reduce((sum, row) => sum + row.count, 0) / milestoneTotal) : 0)
     : (derived?.progress || 0);
-  const frameViewById = new Map(derived?.frames.map((frame) => [frame.id, frame]));
+  const scheduleRows = useMemo(
+    () => active && phaseDetail ? phaseScheduleRows(active.data) : null,
+    [active, phaseDetail],
+  );
   const reviewCounts = useMemo(() => active ? phaseReviewCounts(active.data) : null, [active]);
   const summaries = useMemo(
     () =>
@@ -1077,12 +1082,12 @@ export default function Workspace() {
   }, [active, phaseDetail, dirty, busy]);
   async function saveGridCell(kind: Kind, row: Row, columnKey: string, rawValue: string | boolean) {
     if (!active || busy) return;
-    const sourceKey = kind === "hardware" && columnKey === "selectedBrand"
-      ? row.veSelected ? "veBrand" : "brand"
-      : kind === "hardware" && columnKey === "selectedComponent"
-        ? row.veSelected ? "veComponent" : "component"
-        : columnKey;
-    const field = fields(kind, active.data, catalogs, vendors).find((candidate) => candidate.key === sourceKey);
+    const original = active.data[kind].find((item) => item.id === row.id);
+    if (!original) return;
+    const field = fields(kind, active.data, catalogs, vendors).find((candidate) => candidate.key === columnKey);
+    const choices = kind === "doorTypes" && columnKey === "material"
+      ? doorMaterialsForBrand(catalogs, str(original.brand))
+      : field?.options;
     let value: Row[string] = rawValue;
     if (field?.type === "number") {
       value = rawValue === "" ? "" : Number(rawValue);
@@ -1095,27 +1100,20 @@ export default function Workspace() {
       setError(`${field.label} is required.`);
       return;
     }
-    if (field?.options?.length && value && !field.options.includes(String(value))) {
+    if (field && choices?.length && value && !choices.includes(String(value))) {
       setError(`Choose an existing ${field.label.toLowerCase()}, or add it in Settings first.`);
       return;
     }
-    if (kind !== "hardware" && sourceKey === "name" && active.data[kind].some((item) => item.id !== row.id && str(item.name).toLowerCase() === String(value).toLowerCase())) {
+    if (kind !== "hardware" && columnKey === "name" && active.data[kind].some((item) => item.id !== row.id && str(item.name).toLowerCase() === String(value).toLowerCase())) {
       setError("That name is already used in this project.");
       return;
     }
-    const { frameCount: _frameCount, lineQty: _lineQty, selectedBrand: _selectedBrand, selectedComponent: _selectedComponent, ...sourceRow } = row;
-    const nextRow: Row = { ...sourceRow, [sourceKey]: value };
-    if (kind === "hardware" && sourceKey === "veSelected" && value && (!nextRow.veBrand || !nextRow.veComponent)) {
+    const nextRow: Row = { ...original, [columnKey]: value };
+    if (kind === "hardware" && ["veSelected", "veBrand", "veComponent"].includes(columnKey) && nextRow.veSelected && (!nextRow.veBrand || !nextRow.veComponent)) {
       setError("Choose both an alternate brand and component before using alternate hardware.");
       return;
     }
-    const next = {
-      ...active,
-      data: persistActivePhase({
-        ...active.data,
-        [kind]: active.data[kind].map((item) => item.id === row.id ? nextRow : item),
-      }),
-    };
+    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow)) };
     setError("");
     update(next);
     setNotice(`Saving ${kind === "doorTypes" ? "door type" : kind === "openings" ? "opening" : kind === "walls" ? "wall type" : "hardware"} change…`);
@@ -1313,6 +1311,7 @@ export default function Workspace() {
           if (
             f.options?.length &&
             r[f.key] &&
+            r[f.key] !== row?.[f.key] &&
             !f.options.includes(str(r[f.key]))
           ) {
             setError(
@@ -1332,21 +1331,9 @@ export default function Workspace() {
           setError("That name is already used in this project.");
           return;
         }
-        let data = structuredClone(active.data);
-        data[kind] = row
-          ? data[kind].map((x) => (x.id === r.id ? r : x))
-          : [...data[kind], r];
-        if (
-          row &&
-          row.name !== r.name &&
-          (kind === "walls" || kind === "doorTypes")
-        ) {
-          const key = kind === "walls" ? "wall" : "doorType";
-          data.openings = data.openings.map((o) =>
-            o[key] === row.name ? { ...o, [key]: r.name } : o,
-          );
-        }
-        updateData(data);
+        updateData(row
+          ? replacePhaseRow(active.data, kind, row, r)
+          : { ...active.data, [kind]: [...active.data[kind], r] });
         setError("");
         setEdit(null);
       },
@@ -1366,7 +1353,7 @@ export default function Workspace() {
     if (
       (kind === "walls" || kind === "doorTypes") &&
       active.data.openings.some(
-        (o) => o[kind === "walls" ? "wall" : "doorType"] === row.name,
+        (o) => same(o[kind === "walls" ? "wall" : "doorType"], row.name),
       )
     ) {
       setError(
@@ -1897,16 +1884,20 @@ export default function Workspace() {
   }
   function table(
     rows: Row[],
-    columns: { key: string; label: string }[],
+    columns: ScheduleColumn[],
     kind?: Kind,
   ) {
     const framesGrid = kind === "openings" && section === "Frames";
     const doorsGrid = section === "Doors";
-    const readableGrid = !!kind && kind !== "hardware" && !framesGrid;
+    const wideGrid = framesGrid || doorsGrid || kind === "hardware";
     const sourceRows = (kind === "openings" || doorsGrid) && active ? new Map(active.data.openings.map((row) => [row.id, row])) : null;
     const draftKey = kind && active ? `${active.id}:${active.data.activePhaseId || "default"}:${kind}` : "";
     const draft = kind && draftKey ? (inlineDrafts[draftKey] || { id: "" }) : null;
     const draftFields = kind && active ? fields(kind, active.data, catalogs, vendors) : [];
+    const optionsForCell = (row: Row, field: Field) =>
+      kind === "doorTypes" && field.key === "material"
+        ? doorMaterialsForBrand(catalogs, str(row.brand))
+        : field.options;
     const draftHasValue = draftFields.some((field) => {
       const value = draft?.[field.key];
       return typeof value === "boolean" ? value : String(value ?? "").trim() !== "";
@@ -1919,7 +1910,8 @@ export default function Workspace() {
       if (!kind || !active || !draft || !draftKey) return false;
       const candidate: Row = { ...draft, id: crypto.randomUUID() };
       for (const field of draftFields) {
-        if (field.options?.length && candidate[field.key] && !field.options.includes(str(candidate[field.key]))) {
+        const choices = optionsForCell(candidate, field);
+        if (choices?.length && candidate[field.key] && !choices.includes(str(candidate[field.key]))) {
           setError(`Choose an existing ${field.label.toLowerCase()}, or add it in Settings first.`);
           return false;
         }
@@ -1942,47 +1934,31 @@ export default function Workspace() {
       setNotice("Row added. Saving automatically…");
       return true;
     };
-    const supplierKey = kind === "openings" ? "frameSupplier" : "supplier";
-    const showLeadTime = !!kind && !framesGrid && ["doorTypes", "hardware"].includes(kind);
     const filtered = rows.filter((r) =>
       Object.values(r)
         .join(" ")
         .toLowerCase()
         .includes(tableQuery.toLowerCase()),
     );
-    const sortValue = (row: Row, key: string) => {
-      if (kind === "hardware" && key === "selectedBrand") return row.selectedBrand ?? (row.veSelected ? row.veBrand : row.brand) ?? "";
-      if (kind === "hardware" && key === "selectedComponent") return row.selectedComponent ?? (row.veSelected ? row.veComponent : row.component) ?? "";
-      if (kind === "hardware" && key === "supplier") return (active ? supplierFor("hardware", row, active.data, vendors)?.name : "") || "";
-      if (kind === "hardware" && key === "vendorLeadTime") return (active ? supplierFor("hardware", row, active.data, vendors)?.lead_time_days : "") ?? "";
-      return row[key] ?? "";
-    };
     const sorted = kind === "hardware"
       ? filtered.map((row, index) => ({ row, index })).sort((a, b) => {
-        const comparison = String(sortValue(a.row, hardwareSort.key)).localeCompare(
-          String(sortValue(b.row, hardwareSort.key)), undefined, { numeric: true, sensitivity: "base" },
+        const comparison = str(a.row[hardwareSort.key]).localeCompare(
+          str(b.row[hardwareSort.key]), undefined, { numeric: true, sensitivity: "base" },
         );
         return comparison === 0
           ? a.index - b.index
           : comparison * (hardwareSort.direction === "asc" ? 1 : -1);
       }).map(({ row }) => row)
       : filtered;
-    const renderEditableCell = (row: Row, key: string, label: string) => {
-      if (!kind || !active) return str(row[key]) || <span className="faint">—</span>;
-      const sourceKey = kind === "hardware" && key === "selectedBrand"
-        ? row.veSelected ? "veBrand" : "brand"
-        : kind === "hardware" && key === "selectedComponent"
-          ? row.veSelected ? "veComponent" : "component"
-          : key;
-      const field = draftFields.find((candidate) => candidate.key === sourceKey);
-      const choices = kind === "doorTypes" && sourceKey === "material" ? doorMaterialsForBrand(catalogs, str(row.brand)) : field?.options;
-      const value = kind === "hardware"
-        ? sortValue(row, key)
-        : key === supplierKey && ["openings", "doorTypes"].includes(kind)
-          ? supplierFor(kind as "openings" | "doorTypes", row, active.data, vendors)?.name ?? row[sourceKey]
-          : row[sourceKey];
-      if (["frameCount", "lineQty"].includes(key) || !field) return str(value) || <span className="faint">—</span>;
-      if (field.type === "checkbox") return <input type="checkbox" aria-label={`Edit ${label}`} checked={!!row[sourceKey]} disabled={busy} onChange={(event) => void saveGridCell(kind, row, key, event.target.checked)} />;
+    const renderCell = (row: Row, { key, label, calculated }: ScheduleColumn) => {
+      const value = row[key];
+      const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
+      if (!kind || !field) {
+        const text = typeof value === "boolean" ? (value ? "Yes" : "No") : str(value);
+        return text || <span className="faint">—</span>;
+      }
+      const choices = optionsForCell(row, field);
+      if (field.type === "checkbox") return <input type="checkbox" aria-label={`Edit ${label}`} checked={!!value} disabled={busy} onChange={(event) => void saveGridCell(kind, row, key, event.target.checked)} />;
       const editorProps = {
         "aria-label": `Edit ${label}`,
         disabled: busy,
@@ -1991,9 +1967,9 @@ export default function Workspace() {
           if (event.currentTarget.value !== String(value ?? "")) void saveGridCell(kind, row, key, event.currentTarget.value);
         },
       };
-      if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps} rows={2} />;
-      if (choices) return <select key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
-      return <input key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
+      if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} rows={2} />;
+      if (choices) return <select key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
+      return <input key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
     };
     const searchRows = (
       <div className="search">
@@ -2035,16 +2011,14 @@ export default function Workspace() {
             )}
           </div>
         )}
-        {readableGrid && <p className="record-scroll-hint" id={`record-grid-hint-${kind}`}>Scroll horizontally for more fields. Use the edit icon to view a complete row.</p>}
         <InfiniteRecordTable
           key={JSON.stringify([active?.id, active?.data.activePhaseId, section, tableQuery, kind === "hardware" ? hardwareSort : null])}
           rows={sorted}
-          className={kind === "hardware" ? "table-scroll hardware-fit-scroll" : readableGrid ? "table-scroll readable-record-scroll" : framesGrid || doorsGrid ? "table-scroll phase-fit-scroll" : "table-scroll"}
-          label={`${section} schedule`}
-          describedBy={readableGrid ? `record-grid-hint-${kind}` : undefined}
+          className={wideGrid ? "table-scroll readable-record-scroll schedule-grid-scroll" : "table-scroll"}
+          label={framesGrid ? "Frame schedule" : `${section} schedule`}
         >
           {(visibleRows) => <>
-          <table className={[kind ? "record-entry-table" : "", kind ? "compact-record-table" : "", kind === "hardware" ? "hardware-fit-table" : "", framesGrid || doorsGrid ? "phase-fit-table" : ""].filter(Boolean).join(" ") || undefined}>
+          <table className="record-entry-table compact-record-table">
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -2052,8 +2026,7 @@ export default function Workspace() {
                     {kind === "hardware" ? <button type="button" className="hardware-sort" aria-label={`Sort by ${c.label}`} onClick={() => setHardwareSort((current) => ({ key: c.key, direction: current.key === c.key && current.direction === "asc" ? "desc" : "asc" }))}>{c.label}<span aria-hidden="true">{hardwareSort.key === c.key ? hardwareSort.direction === "asc" ? "↑" : "↓" : "↕"}</span></button> : c.label}
                   </th>
                 ))}
-                {showLeadTime && <th aria-sort={kind === "hardware" && hardwareSort.key === "vendorLeadTime" ? hardwareSort.direction === "asc" ? "ascending" : "descending" : undefined}>{kind === "hardware" ? <button type="button" className="hardware-sort" aria-label="Sort by Vendor lead time" onClick={() => setHardwareSort((current) => ({ key: "vendorLeadTime", direction: current.key === "vendorLeadTime" && current.direction === "asc" ? "desc" : "asc" }))}>Vendor lead time<span aria-hidden="true">{hardwareSort.key === "vendorLeadTime" ? hardwareSort.direction === "asc" ? "↑" : "↓" : "↕"}</span></button> : "Vendor lead time"}</th>}
-                {(kind || doorsGrid) && <th>Actions</th>}
+                {(kind || doorsGrid) && <th className="schedule-row-actions"><span className="sr-only">Actions</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -2061,23 +2034,10 @@ export default function Workspace() {
                 <tr key={r.id} className={r.deleted ? "excluded" : ""}>
                   {columns.map((c, i) => (
                     <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
-                      {kind ? renderEditableCell(r, c.key, c.label) : typeof r[c.key] === "boolean"
-                        ? r[c.key]
-                          ? "Yes"
-                          : "No"
-                        : (c.key === supplierKey && kind && active
-                          ? supplierFor(kind as "openings" | "doorTypes" | "hardware", r, active.data, vendors)?.name
-                          : str(r[c.key])) || <span className="faint">—</span>}
+                      {renderCell(r, c)}
                       {i === 0 && r.reviewState === "ai-draft" && <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>}
                     </td>
                   ))}
-                  {showLeadTime && (
-                    <td>
-                      {kind && active && supplierFor(kind as "openings" | "doorTypes" | "hardware", r, active.data, vendors)?.lead_time_days !== undefined
-                        ? `${supplierFor(kind as "openings" | "doorTypes" | "hardware", r, active.data, vendors)?.lead_time_days} days`
-                        : <span className="faint">Supplier not selected</span>}
-                    </td>
-                  )}
                   {doorsGrid && <td><button className="icon-button" aria-label={`Edit door ${r.name}`}
                     onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
                   {kind && (
@@ -2118,19 +2078,19 @@ export default function Workspace() {
               {kind && draft && (
                 <tr className="inline-add-row" aria-label="New row">
                   {columns.map((column, index) => {
-                    const fieldKey = column.key === "selectedBrand" ? (draft.veSelected ? "veBrand" : "brand") : column.key === "selectedComponent" ? (draft.veSelected ? "veComponent" : "component") : column.key;
-                    const field = draftFields.find((item) => item.key === fieldKey);
+                    const fieldKey = column.key;
+                    const field = column.calculated ? undefined : draftFields.find((item) => item.key === fieldKey);
                     if (!field) return <td key={column.key}>{index === 0 ? null : <span className="faint">—</span>}</td>;
                     const value = draft[fieldKey];
+                    const choices = optionsForCell(draft, field);
                     const listId = `inline-${kind}-${fieldKey}`;
                     return <td key={column.key} className={`inline-draft-cell${index === 0 ? " strong" : ""}`}>
                       {field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
-                        <input aria-label={field.label} type={field.type === "number" ? "number" : "text"} min={field.type === "number" ? 0 : undefined} step="any" list={field.options ? listId : undefined} value={String(value ?? "")} disabled={busy} onChange={(event) => updateDraft(fieldKey, field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }} />
-                        {field.options && <datalist id={listId}>{field.options.map((option) => <option key={option} value={option} />)}</datalist>}
+                        <input aria-label={field.label} type={field.type === "number" ? "number" : "text"} min={field.type === "number" ? 0 : undefined} step="any" list={choices ? listId : undefined} value={String(value ?? "")} disabled={busy} onChange={(event) => updateDraft(fieldKey, field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }} />
+                        {choices && <datalist id={listId}>{choices.map((option) => <option key={option} value={option} />)}</datalist>}
                       </>}
                     </td>;
                   })}
-                  {showLeadTime && <td><span className="faint">—</span></td>}
                   <td className="inline-draft-actions" />
                 </tr>
               )}
@@ -2142,7 +2102,7 @@ export default function Workspace() {
               <h3>No matching records</h3>
               <p>
                 {kind
-                  ? "Use the blank row below to add a record."
+                  ? "Use the blank row to add a record."
                   : "Try a different search."}
               </p>
             </div>
@@ -3033,58 +2993,19 @@ export default function Workspace() {
                 <section className="panel">
                   {table(
                     section === "Hardware"
-                      ? hardwareReviewRows(active.data, derived.hardware as Row[])
+                      ? hardwareReviewRows(active.data, derived.hardware)
                       : active.data[kindNames[section]],
-                    fields(kindNames[section], active.data, catalogs, vendors)
-                      .filter(
-                        (f) =>
-                          ![
-                            "notes",
-                            "veBrand",
-                            "veComponent",
-                            "veSelected",
-                            "deleted",
-                            "pr",
-                            "qty",
-                          ].includes(f.key) ||
-                          (section === "Hardware" &&
-                            ["qty", "veSelected"].includes(f.key)),
-                      )
-                      .map((f) => ({ key: f.key, label: f.label }))
-                      .concat(
-                        section === "Hardware"
-                          ? [
-                              { key: "selectedBrand", label: "Selected brand" },
-                              {
-                                key: "selectedComponent",
-                                label: "Selected component",
-                              },
-                              { key: "frameCount", label: "Openings" },
-                              { key: "lineQty", label: "Total quantity" },
-                            ]
-                          : [],
-                      ),
+                    scheduleColumns[kindNames[section]],
                     kindNames[section],
                   )}
                 </section>
               )}
-              {section === "Frames" && (
+              {section === "Frames" && scheduleRows && (
                 <section className="panel frame-schedule-panel">
-                  {table(active.data.openings.map((row) => frameViewById.get(row.id) || row), [
-                    { key: "name", label: "Opening" },
-                    { key: "width", label: "W" },
-                    { key: "height", label: "H" },
-                    { key: "wall", label: "Wall type" },
-                    { key: "frameType", label: "Frame type" },
-                    { key: "handing", label: "Hand" },
-                    { key: "doorType", label: "Door type" },
-                    { key: "group", label: "Hardware group" },
-                    { key: "depth", label: "Depth" },
-                    { key: "partName", label: "Calculated part" },
-                  ], "openings")}
+                  {table(scheduleRows.frames, scheduleColumns.openings, "openings")}
                 </section>
               )}
-              {section === "Doors" && (
+              {section === "Doors" && scheduleRows && (
                 <section className="panel">
                   <div className="panel-heading">
                     <div>
@@ -3102,21 +3023,7 @@ export default function Workspace() {
                       <Download size={16} /> Export PDF
                     </button>
                   </div>
-                  {table(derived.doors, [
-                    { key: "name", label: "Opening" },
-                    { key: "width", label: "Width" },
-                    { key: "height", label: "Height" },
-                    { key: "handing", label: "Handing" },
-                    { key: "brand", label: "Brand" },
-                    { key: "doorType", label: "Door type" },
-                    { key: "group", label: "Hardware group" },
-                    { key: "material", label: "Material" },
-                    { key: "window", label: "Window" },
-                    { key: "fire", label: "Fire rating" },
-                    { key: "typ", label: "Modifications" },
-                    { key: "prep", label: "Prep" },
-                    { key: "partName", label: "Part name" },
-                  ])}
+                  {table(scheduleRows.doors, scheduleColumns.doors)}
                 </section>
               )}
               {section === "Takeoff" && (

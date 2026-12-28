@@ -1,5 +1,7 @@
 import { fulfillmentFields } from "./project-fulfillment";
 import {
+  Kind,
+  Row,
   PhaseContent,
   Project,
   ProjectData,
@@ -26,6 +28,19 @@ const contentFrom = (data: Partial<ProjectData>): PhaseContent => ({
   woodDoorOrders: Array.isArray(data.woodDoorOrders) ? data.woodDoorOrders : [],
   machiningSpecs: Array.isArray(data.machiningSpecs) ? data.machiningSpecs : [],
 });
+
+/** Keep saved opening lookups attached when a wall or door type is renamed. */
+export function replacePhaseRow(data: ProjectData, kind: Kind, original: Row, replacement: Row): ProjectData {
+  const next = { ...data, [kind]: data[kind].map((row) => row.id === original.id ? replacement : row) };
+  if ((kind === "walls" || kind === "doorTypes") && original.name && original.name !== replacement.name) {
+    const reference = kind === "walls" ? "wall" : "doorType";
+    const name = String(original.name).toLowerCase();
+    next.openings = data.openings.map((row) => String(row[reference] ?? "").toLowerCase() === name
+      ? { ...row, [reference]: replacement.name }
+      : row);
+  }
+  return next;
+}
 
 /** Upgrade the old one-workbook-per-project JSON shape without losing its contents. */
 export function normalizeProject(project: Project): Project {
