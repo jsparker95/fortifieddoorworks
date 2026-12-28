@@ -1219,6 +1219,37 @@ td {
   cursor: pointer;
 }
 .hardware-sort span { color: #a2aab2; }
+.hardware-column-heading { display: flex; align-items: center; gap: 3px; }
+.hardware-column-help { display: inline-flex; align-items: center; }
+.hardware-column-help > button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: help;
+}
+.hardware-column-help > button:hover,
+.hardware-column-help > button:focus-visible { color: var(--ink); background: var(--bg); }
+.hardware-column-tooltip {
+  position: fixed;
+  z-index: 5;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgb(23 33 44 / 12%);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
 .compact-record-table td input:not([type="checkbox"]),
 .compact-record-table td select,
 .compact-record-table td textarea {
