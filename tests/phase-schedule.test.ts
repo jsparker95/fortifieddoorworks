@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scheduleCoversDate, scheduleTimeForDate, validScheduleEvent, type PhaseScheduleEvent } from "../lib/phase-schedule";
+import { layoutScheduleWeek, scheduleTimeForDate, validScheduleEvent, type PhaseScheduleEvent } from "../lib/phase-schedule";
 
 const existing: PhaseScheduleEvent = {
   id: "delivery",
@@ -13,8 +13,8 @@ const existing: PhaseScheduleEvent = {
 test("existing date-only and timed entries stay valid and occupy a single day", () => {
   assert.equal(validScheduleEvent(existing), true);
   assert.equal(validScheduleEvent({ ...existing, time: "" }), true);
-  assert.equal(scheduleCoversDate(existing, "2027-01-31"), true);
-  assert.equal(scheduleCoversDate(existing, "2027-02-01"), false);
+  const { entries } = layoutScheduleWeek([existing], ["2027-01-31", "2027-02-01"]);
+  assert.deepEqual(entries.map(({ start, end }) => [start, end]), [[0, 1]]);
   assert.equal(scheduleTimeForDate(existing, "2027-01-31"), "16:00");
 });
 
@@ -22,14 +22,45 @@ test("a work range covers both endpoints and intervening dates across months", (
   const range = { ...existing, endDate: "2027-02-02", endTime: "08:00" };
   assert.equal(validScheduleEvent(range), true);
   assert.equal(validScheduleEvent({ ...range, time: "", endTime: "" }), true);
-  for (const day of ["2027-01-31", "2027-02-01", "2027-02-02"]) {
-    assert.equal(scheduleCoversDate(range, day), true);
-  }
-  assert.equal(scheduleCoversDate(range, "2027-01-30"), false);
-  assert.equal(scheduleCoversDate(range, "2027-02-03"), false);
+  const january = layoutScheduleWeek([range], ["2027-01-31", null, null]).entries[0];
+  const february = layoutScheduleWeek([range], [null, "2027-02-01", "2027-02-02", "2027-02-03"]).entries[0];
+  assert.deepEqual([january.start, january.end, january.continuesAfter], [16 / 24, 1, true]);
+  assert.deepEqual([february.start, february.end, february.continuesBefore], [1, 2 + 8 / 24, true]);
   assert.equal(scheduleTimeForDate(range, "2027-01-31"), "16:00");
   assert.equal(scheduleTimeForDate(range, "2027-02-01"), "");
   assert.equal(scheduleTimeForDate(range, "2027-02-02"), "until 08:00");
+});
+
+test("noon-to-noon bars begin and end halfway across their days", () => {
+  const range = { ...existing, time: "12:00", endDate: "2027-02-01", endTime: "12:00" };
+  const days = ["2027-01-31", "2027-02-01", "2027-02-02"];
+  const { entries } = layoutScheduleWeek([range], days);
+  assert.deepEqual(entries.map(({ start, end, lane }) => [start, end, lane]), [[0.5, 1.5, 0]]);
+  const untimed = layoutScheduleWeek([{ ...range, time: "", endTime: "" }], days);
+  assert.deepEqual(untimed.entries.map(({ start, end }) => [start, end]), [[0, 2]]);
+});
+
+test("week breaks clip the bar and an event ending at midnight does not enter the new day", () => {
+  const range = { ...existing, date: "2027-01-30", time: "12:00", endDate: "2027-01-31", endTime: "12:00" };
+  const saturday = [null, null, null, null, null, null, "2027-01-30"];
+  const sunday = ["2027-01-31", "2027-02-01"];
+  const before = layoutScheduleWeek([range], saturday).entries[0];
+  const after = layoutScheduleWeek([range], sunday).entries[0];
+  assert.deepEqual([before.start, before.end, before.continuesAfter], [6.5, 7, true]);
+  assert.deepEqual([after.start, after.end, after.continuesBefore], [0, 0.5, true]);
+  const midnight = { ...range, endTime: "00:00" };
+  assert.equal(layoutScheduleWeek([midnight], saturday).entries[0].continuesAfter, false);
+  assert.deepEqual(layoutScheduleWeek([midnight], sunday).entries, []);
+});
+
+test("overlapping bars stack while adjacent ranges can share a row", () => {
+  const first = { ...existing, time: "12:00", endDate: "2027-02-01", endTime: "12:00" };
+  const overlap = { ...first, id: "overlap", time: "18:00" };
+  const adjacent = { ...first, id: "adjacent", date: "2027-02-01", endDate: "2027-02-02" };
+  const days = ["2027-01-31", "2027-02-01", "2027-02-02"];
+  const { entries, laneCount } = layoutScheduleWeek([adjacent, overlap, first], days);
+  assert.equal(laneCount, 2);
+  assert.deepEqual(entries.map(({ event, lane }) => [event.id, lane]), [["delivery", 0], ["overlap", 1], ["adjacent", 0]]);
 });
 
 test("same-day ranges show both times and reject an end time before the start", () => {

@@ -25,8 +25,49 @@ export function validScheduleEvent({ activity, date, time, endDate = date, endTi
     (endDate > date || !time || !endTime || endTime >= time);
 }
 
-export function scheduleCoversDate(event: PhaseScheduleEvent, date: string) {
-  return event.date <= date && date <= (event.endDate ?? event.date);
+function dayFraction(time: string) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return (hours * 60 + minutes) / (24 * 60);
+}
+
+export function layoutScheduleWeek<T extends PhaseScheduleEvent>(events: readonly T[], days: readonly (string | null)[]) {
+  const firstColumn = days.findIndex((day) => day !== null);
+  const lastColumn = days.findLastIndex((day) => day !== null);
+  const firstDay = days[firstColumn];
+  const lastDay = days[lastColumn];
+  if (!firstDay || !lastDay) return { entries: [], laneCount: 0 };
+
+  const segments = events.flatMap((event) => {
+    const endDate = event.endDate ?? event.date;
+    if (event.date > lastDay || endDate < firstDay) return [];
+
+    const multiDay = endDate > event.date;
+    const continuesBefore = event.date < firstDay;
+    const startColumn = continuesBefore ? firstColumn : days.indexOf(event.date);
+    const endColumn = endDate > lastDay ? lastColumn : days.indexOf(endDate);
+    if (startColumn < 0 || endColumn < 0) return [];
+    const start = startColumn + (multiDay && !continuesBefore && event.time ? dayFraction(event.time) : 0);
+    const end = endColumn + (multiDay && endDate <= lastDay && event.endTime ? dayFraction(event.endTime) : 1);
+    // An event ending at midnight occupies no part of the next day.
+    if (!(end > start)) return [];
+    const continuesAfter = endDate > lastDay && !(event.endTime === "00:00" && endDate === dayAfter(lastDay));
+    return [{ event, start, end, multiDay, continuesBefore, continuesAfter }];
+  }).sort((a, b) => a.start - b.start || a.event.date.localeCompare(b.event.date) || a.event.time.localeCompare(b.event.time));
+
+  const laneEnds: number[] = [];
+  const entries = segments.map((segment) => {
+    const available = laneEnds.findIndex((end) => end <= segment.start);
+    const lane = available < 0 ? laneEnds.length : available;
+    laneEnds[lane] = segment.end;
+    return { ...segment, lane };
+  });
+  return { entries, laneCount: laneEnds.length };
+}
+
+function dayAfter(date: string) {
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
 }
 
 export function scheduleTimeForDate(event: PhaseScheduleEvent, date: string) {
