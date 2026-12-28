@@ -11,6 +11,7 @@ export const settingsCategories = [
   "Anchors",
   "Hardware brands",
   "Hardware components",
+  "Hardware Groups",
   "Frame modifications",
   "Door modifications",
   "Material reference",

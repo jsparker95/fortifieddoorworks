@@ -1,0 +1,106 @@
+import { hardwareSetKey } from "./drawing-takeoff/references";
+import type { PhaseContent, Row } from "./types";
+
+export type HardwareTemplateLine = {
+  brand: string;
+  component: string;
+  qty: number | null;
+  frameMod?: string;
+  doorMod?: string;
+  doorPrep?: string;
+};
+
+export type HardwareGroupTemplate = {
+  id: string;
+  name: string;
+  family: string;
+  finish: string;
+  active: boolean;
+  source_url: string;
+  components: HardwareTemplateLine[];
+};
+
+export const hardwareTemplateFields = [
+  ["brand", "Brand"], ["component", "Component"], ["qty", "Qty"],
+  ["frameMod", "Frame modifications"], ["doorMod", "Door type"], ["doorPrep", "Door prep"],
+] as const;
+
+type HardwareScheduleEvidence = {
+  hardwareGroups?: unknown[];
+  scheduleSearch?: { completed?: boolean; schedules?: { kind: string }[] };
+};
+
+export function canSuggestHardwareGroups(extractionComplete: boolean, evidence?: HardwareScheduleEvidence | null) {
+  return extractionComplete && evidence?.scheduleSearch?.completed === true
+    && !evidence.hardwareGroups?.length
+    && !evidence.scheduleSearch.schedules?.some(schedule => schedule.kind === "hardware");
+}
+
+const words = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const uses = [
+  ["fire riser", "riser"], ["classroom"], ["storeroom", "storage"], ["office"], ["privacy", "restroom", "toilet"],
+  ["passage"], ["panic"], ["electric strike"], ["deadbolt"], ["exterior"], ["push pull"],
+];
+
+export function suggestHardwareGroups(groups: HardwareGroupTemplate[], opening?: Row) {
+  if (!opening) return [];
+  const evidence = ` ${words([opening.room, opening.group, opening.notes, opening.scheduleNotes].join(" "))} `;
+  const tags = uses.filter(terms => terms.some(term => evidence.includes(` ${term} `)));
+  if (!tags.length) return [];
+  return groups.filter(group => group.active).map(group => {
+    const name = ` ${words(group.name)} `;
+    const score = tags.reduce((sum, terms) => sum + (terms.some(term => name.includes(` ${term} `)) ? 1 : 0), 0);
+    return { group, score };
+  }).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score).map(entry => entry.group);
+}
+
+export function validTemplateLines(components: HardwareTemplateLine[], requireQuantity = false) {
+  return components.length > 0 && components.length <= 100 && components.every(line =>
+    Boolean(line.component.trim()) &&
+    (line.qty === null ? !requireQuantity : Number.isFinite(line.qty) && line.qty > 0));
+}
+
+export function addHardwareGroup(phase: PhaseContent, template: HardwareGroupTemplate, groupId: string, openingId?: string) {
+  const group = groupId.trim();
+  if (!group || !hardwareSetKey(group)) throw new Error("Enter a hardware group ID.");
+  if (!template.active || !validTemplateLines(template.components, true)) {
+    throw new Error("This group needs valid components and quantities in Settings before it can be used.");
+  }
+  const opening = openingId ? phase.openings.find(row => row.id === openingId && !row.deleted) : undefined;
+  if (openingId && !opening) throw new Error("The selected opening is no longer available.");
+  const key = hardwareSetKey(group);
+  const existing = phase.hardware.filter(row => hardwareSetKey(String(row.group ?? "")) === key);
+  const matchesTemplate = existing.length === template.components.length && existing.every((row, index) =>
+    row.sourceHardwareTemplateId === template.id &&
+    hardwareTemplateFields.every(([field]) => String(row[field] ?? "") === String(template.components[index][field] ?? "")));
+  if (existing.length && !matchesTemplate) throw new Error("This group ID already has other hardware. Enter a different group ID.");
+  const canonicalGroup = String(existing[0]?.group ?? group);
+  const added = existing.length ? [] : template.components.map(line => ({
+    ...line, qty: line.qty ?? "", id: crypto.randomUUID(), group: canonicalGroup,
+    sourceHardwareTemplateId: template.id, reviewState: "human-reviewed",
+  }));
+  if (!added.length && (!opening || opening.group === canonicalGroup)) return phase;
+  return {
+    ...phase,
+    hardware: [...phase.hardware, ...added],
+    openings: opening ? phase.openings.map(row => row.id === opening.id ? { ...row, group: canonicalGroup } : row) : phase.openings,
+  };
+}
+
+export function groupHardwareRows(rows: Row[], sort: { key: string; direction: "asc" | "desc" }) {
+  const groups = new Map<string, Row[]>();
+  for (const row of rows) {
+    const key = String(row.group ?? "").trim().toLowerCase();
+    const members = groups.get(key);
+    if (members) members.push(row);
+    else groups.set(key, [row]);
+  }
+  const compare = (a: Row[string], b: Row[string]) =>
+    String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" });
+  const direction = sort.direction === "asc" ? 1 : -1;
+  return [...groups.entries()].sort(([a], [b]) => compare(a, b) * (sort.key === "group" ? direction : 1))
+    .flatMap(([, rows], index) => {
+      if (sort.key !== "group") rows.sort((a, b) => compare(a[sort.key], b[sort.key]) * direction);
+      return rows.map((row, rowIndex) => ({ row, band: index % 2, startsGroup: index > 0 && rowIndex === 0 }));
+    });
+}

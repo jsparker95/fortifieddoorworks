@@ -1,0 +1,39 @@
+.library, .picker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 16px;
+}
+.controls, .line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 8px;
+}
+.controls label, .line label {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.controls :is(input, select), .line input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.controls .check {
+  display: flex;
+  align-items: center;
+}
+.check input { width: auto; }
+.fields { display: grid; gap: 12px; min-width: 0; margin: 10px 0 6px; padding: 0; border: 0; }
+.components { display: grid; gap: 8px; }
+.line { margin: 0; padding: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
+.line legend { padding-inline: 4px; font-size: 12px; font-weight: 600; }
+.line button { justify-self: start; align-self: end; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.preview { display: grid; gap: 4px; padding-inline-start: 18px; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.preview small { display: block; color: var(--muted); }
+.preview small:empty { display: none; }
+.picker > button { justify-self: start; }

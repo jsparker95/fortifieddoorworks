@@ -5,6 +5,7 @@ import { ExternalLink, FileText, Folder, LoaderCircle, Upload } from "lucide-rea
 import { supabase } from "@/lib/supabase";
 import { projectFileSizeError, RESUMABLE_UPLOAD_THRESHOLD, uploadLargeProjectFile } from "@/lib/project-file-upload";
 import { projectFileFolders, type InstallerPlanPage, type ProjectFileFolder } from "@/lib/project-file-folders";
+import type { AddHardwareGroup } from "./hardware-group-picker";
 import { ProjectFileDialog } from "./project-file-dialog";
 import type { Kind, Row, ProjectPhase, ProjectDocument } from "@/lib/types";
 
@@ -21,11 +22,12 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 };
 const ALLOWED_MIME_TYPES = new Set(Object.values(MIME_BY_EXTENSION));
 
-export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, onProgressSaved, canRemove, onPin }: {
+export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, onProgressSaved, canRemove, onPin, onAddHardwareGroup }: {
   projectId: string; demo: boolean; phases: ProjectPhase[]; activePhaseId: string;
   canRemove: boolean;
   onPin: (phaseId: string, page: InstallerPlanPage) => Promise<void>;
   onProgressSaved?: () => Promise<void>;
+  onAddHardwareGroup: (phaseId: string, ...args: Parameters<AddHardwareGroup>) => Promise<void>;
   onApply: (phaseId: string, rows: Partial<Record<Kind, Row[]>>, onlyIfEmpty?: boolean) => boolean | void | Promise<boolean | void>;
 }) {
   const [folder, setFolder] = useState<ProjectFileFolder | "Unfiled" | null>(null);
@@ -156,7 +158,7 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
         </>
       )}
       {selectedDocument && <ProjectFileDialog canRemove={canRemove} onPin={onPin} onProgressSaved={onProgressSaved} document={selectedDocument} phases={phases} activePhaseId={activePhaseId}
-        onClose={() => { setSelectedDocument(null); void refresh(); }} onApply={onApply}
+        onClose={() => { setSelectedDocument(null); void refresh(); }} onApply={onApply} onAddHardwareGroup={onAddHardwareGroup}
         onUpdated={(document) => { setSelectedDocument(document); setDocuments((rows) => rows.map((row) => row.id === document.id ? document : row)); }} />}
       {error && <p className="project-files-message is-error" role="alert">{error}</p>}
       {notice && <p className="project-files-message" role="status">{notice}</p>}

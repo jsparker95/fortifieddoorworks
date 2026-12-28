@@ -8,6 +8,8 @@ import type { Kind, ProjectDocument, Row } from "@/lib/types";
 import { reviewedCandidateRows,chooseAnnotationCatalog,catalogChoiceKey,validCatalogChoice,reviewCandidateKey,isDrawingReviewLabel } from "@/lib/drawing-takeoff/reviewed-candidates";
 import { phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import type { ExtractionWriteMode } from "@/lib/drawing-takeoff/start-request";
+import { canSuggestHardwareGroups } from "@/lib/hardware-group-library";
+import { HardwareGroupPicker, type AddHardwareGroup } from "./hardware-group-picker";
 import styles from './document-manager.module.css';
 
 type Analysis = {
@@ -43,10 +45,11 @@ const detailLabels: Record<string, string> = {
   finishedThickness: "Finished thickness", windowOrLouver: "Glazing / louver", doorPrep: "Door prep",
 };
 
-export function DocumentManager({ projectId, phaseId, phaseName, document, phaseRows, onApply, onAnalyzed, onProgressSaved }: {
+export function DocumentManager({ projectId, phaseId, phaseName, document, phaseRows, onApply, onAnalyzed, onProgressSaved, onAddHardwareGroup }: {
   projectId: string; phaseId: string; phaseName: string; document: ProjectDocument;
   onApply: (rows: Partial<Record<Kind, Row[]>>, onlyIfEmpty?: boolean) => boolean | void | Promise<boolean | void>;
   onProgressSaved?: () => Promise<void>;
+  onAddHardwareGroup: AddHardwareGroup;
   phaseRows?:Partial<Record<Kind,Row[]>>;
   onAnalyzed: (analysis: Record<string, unknown>, description: string, status: ProjectDocument["status"]) => void;
 }) {
@@ -237,6 +240,9 @@ export function DocumentManager({ projectId, phaseId, phaseName, document, phase
         </div>}
         {analysis && !busy && completeness && <div className={styles.reviewNote}><strong>Takeoff completeness still needs review</strong><p>Finished processing means the extraction steps ran. It does not confirm that every opening or required field was found.</p>{completeness.issues.length>0&&<ul>{completeness.issues.map(issue=><li key={issue.key}>{issue.label}: <strong>{issue.count}</strong>{issue.pages.length>0&&<details><summary>Source pages</summary>{issue.pages.map(page=><button key={page} type="button" className="inline-link" onClick={()=>void openPage(page)}>p. {page} </button>)}</details>}</li>)}</ul>}{completeness.unidentifiedSwingLocations>0&&<p><strong>{completeness.unidentifiedSwingLocations} unidentified swing locations retained.</strong> These are source review locations, not additional confirmed openings. Review them under Drawing locations; repeated views, paired leaves and existing openings may overlap.</p>}<small>Blank fields may be not applicable. Review scope, source evidence, and drawing labels before using the takeoff.</small></div>}
         {scheduleSearchComplete && <div className="schedule-search-results"><strong>Handing / door swing information</strong><p>Open the cited pages to review handing and enter it manually in Openings.</p>{analysis?.handingPages?.length ? analysis.handingPages.map(finding=><p key={finding.page}><button type="button" className="inline-link" onClick={()=>void openPage(finding.page)}>Open p. {finding.page}</button> · {finding.description}<small className="schedule-search-evidence">{finding.evidence}</small></p>) : <p>No handing pages have been confirmed{analysis?.handingPages ? '.' : ' for this earlier analysis. Choose Analyze again to refresh page findings.'}</p>}</div>}
+        {canSuggestHardwareGroups(job?.status === "complete", analysis) && (
+          <HardwareGroupPicker key={job?.id || current.id} suggested openings={phaseRows?.openings || []} onAdd={onAddHardwareGroup} />
+        )}
         {scheduleSearchComplete && !!analysis?.scheduleSearch?.schedules?.length && <div className="schedule-search-results"><strong>Schedule pages found</strong>{analysis.scheduleSearch.schedules.map((schedule) => <p key={schedule.kind}><span>{schedule.kind === "door" ? "Door / opening" : schedule.kind[0].toUpperCase() + schedule.kind.slice(1)} schedule:</span> {schedule.pages.map((page, index) => <span key={page}>{index > 0 ? ", " : ""}<button type="button" className="inline-link" onClick={() => void openPage(page)}>p. {page}</button></span>)}{schedule.description ? ` · ${schedule.description}` : ""}{schedule.evidence ? <small className="schedule-search-evidence">Evidence: “{schedule.evidence}”</small> : null}</p>)}</div>}
         {busy && <p className="document-progress" role="status" aria-live="polite"><LoaderCircle size={16} className="document-spinner" aria-hidden="true"/> {activeStep === "locate" ? "Searching for schedule pages. Phase extraction will wait until this step is saved." : `Schedule search is complete. Now extracting draft rows for ${phaseName}.`}</p>}
         <details className="extraction-options"><summary>Help locate specific pages</summary><label className="manual-page-selection">Include known PDF pages or ranges (optional)<input disabled={busy} value={manualPageInput} onChange={(event) => setManualPageInput(event.target.value)} placeholder="e.g. 22, 45-49, 207-209"/><small>Every page is indexed. Relevant schedules are processed in smaller sections and floor plans in overlapping image regions. You can identify up to 36 pages to help locate unclear content.</small></label></details>

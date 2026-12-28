@@ -2817,3 +2817,22 @@ th,
 .calendar-resize-guide { position: absolute; z-index: 2; inset-block: 0; border-inline-start: 2px solid var(--accent); pointer-events: none; }
 .calendar-resize-guide span { position: absolute; inset-block-start: 5px; transform: translateX(-50%); border-radius: 4px; padding: 2px 5px; color: white; background: var(--ink); font-size: .75rem; }
 .calendar-event:disabled { opacity: 1; }
+
+.hardware-group-chooser {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.hardware-group-chooser summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.phase-schedule-table [data-hardware-band="0"] { --hardware-band: #8c98a6; }
+.phase-schedule-table [data-hardware-band="1"] { --hardware-band: #e4e8ec; }
+.phase-schedule-table [data-hardware-band] > td:first-child { border-inline-start: 3px solid var(--hardware-band); }
+.phase-schedule-table [data-hardware-group-start] > td { border-block-start: 2px solid #d9dee3; }
+@container phase-content (max-width: 960px) {
+  .phase-stacked-table [data-hardware-band] { border-inline-start: 3px solid var(--hardware-band); }
+  .phase-stacked-table [data-hardware-band] > td:first-child,
+  .phase-stacked-table [data-hardware-group-start] > td { border: 0; }
+  .phase-stacked-table [data-hardware-group-start] { border-block-start: 2px solid #d9dee3; }
+}
