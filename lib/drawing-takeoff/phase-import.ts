@@ -5,8 +5,10 @@ import { sameHardwareSourceLine } from "./hardware-evidence";
 type Candidate = Record<string, unknown>;
 type PhaseRows = Partial<Record<Kind, Row[]>>;
 
+export const phaseKinds = ["walls", "doorTypes", "hardware", "openings"] as const;
+
 export function phaseHasTakeoffData(data: Partial<Record<Kind, Row[]>> | undefined) {
-  return (["openings", "walls", "doorTypes", "hardware"] as Kind[]).some((kind) => (data?.[kind] || []).length > 0);
+  return phaseKinds.some((kind) => (data?.[kind] || []).length > 0);
 }
 
 const stringValue = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : "";

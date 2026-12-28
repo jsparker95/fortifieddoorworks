@@ -6,6 +6,8 @@ import { Sparkles, ExternalLink, Check, LoaderCircle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Kind, ProjectDocument, Row } from "@/lib/types";
 import { reviewedCandidateRows,chooseAnnotationCatalog,catalogChoiceKey,validCatalogChoice,reviewCandidateKey,isDrawingReviewLabel } from "@/lib/drawing-takeoff/reviewed-candidates";
+import { phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
+import type { ExtractionWriteMode } from "@/lib/drawing-takeoff/start-request";
 import styles from './document-manager.module.css';
 
 type Analysis = {
@@ -49,6 +51,7 @@ export function DocumentManager({ projectId, phaseId, phaseName, document, phase
   onAnalyzed: (analysis: Record<string, unknown>, description: string, status: ProjectDocument["status"]) => void;
 }) {
   const current = document;
+  const writeChoice = useRef<HTMLDialogElement>(null);
   const storedAnalysis = current.analysis as Analysis | null;
   const [job, setJob] = useState<{ id: string; status: string; updated_at: string; analysis: Analysis | null; description: string; error?: string; progress?: { message?: string } } | null>(null);
   const analysis = job?.analysis || storedAnalysis;
@@ -75,7 +78,7 @@ export function DocumentManager({ projectId, phaseId, phaseName, document, phase
   const scheduleSearchComplete = analysis?.scheduleSearch?.completed === true && (!job || !["queued", "indexing", "locating"].includes(job.status));
   const extractionComplete = job ? job.status === "complete" : scheduleSearchComplete && current.status === "needs_review" && Array.isArray(analysis?.openings);
 
-  const analyze = useCallback(async () => {
+  const analyze = useCallback(async (writeMode?: ExtractionWriteMode) => {
     if (!current) return;
     setBusyAction("analysis"); setActiveStep("locate"); setSelected(new Set()); setError(""); setNotice("");
     try {
@@ -91,8 +94,12 @@ export function DocumentManager({ projectId, phaseId, phaseName, document, phase
       const { data } = await supabase.auth.getSession();
       const accessToken = data.session?.access_token;
       if (!accessToken) throw new Error("Sign in again before analyzing this PDF.");
-      const response = await fetch("/api/documents/analyze", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ documentId: current.id, projectId, phaseId, manualPages: [...manualPages], startRequested: true }) });
+      const response = await fetch("/api/documents/analyze", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ documentId: current.id, projectId, phaseId, manualPages: [...manualPages], startRequested: true, writeMode }) });
       const result = await response.json();
+      if (response.status === 409 && result.requiresWriteMode) {
+        writeChoice.current?.showModal();
+        return;
+      }
       if (!response.ok) throw new Error(result.error || "Could not start analysis.");
       setJob(result.job); setPollGeneration(value => value + 1);
       setNotice("Analysis is saved and runs in the background. You can close this popup and return to its progress.");
@@ -183,8 +190,34 @@ export function DocumentManager({ projectId, phaseId, phaseName, document, phase
   }
   function toggle(id: string) { setSelected((old) => { const next = new Set(old); next.has(id) ? next.delete(id) : next.add(id); return next; }); }
 
+  function beginAnalysis() {
+    if (phaseHasTakeoffData(phaseRows)) writeChoice.current?.showModal();
+    else void analyze();
+  }
+
+  function startWithChoice(mode: ExtractionWriteMode) {
+    writeChoice.current?.close();
+    void analyze(mode);
+  }
+
   return <section className="panel doc-intake">
-      {current && <div className="analysis-panel"><div className="panel-heading"><div><h3>Extract schedules &amp; find handing pages</h3><p>Choose Begin extraction to find schedules and handing pages, then save schedule drafts to your phase. Handing is entered manually. Processing continues in the background after you start it.</p></div><div className="doc-analysis-actions"><button className="button secondary" onClick={() => void openDocument()}><ExternalLink size={15}/>Open full PDF</button><button className="button" disabled={busy || reviewSaving || !phaseId} onClick={() => void analyze()}>{busy ? <LoaderCircle size={16} className="document-spinner" aria-hidden="true"/> : <Sparkles size={16}/>} {busy ? activeStep === "locate" ? "Finding schedule pages…" : "Extracting phase data…" : job && ["partial", "failed"].includes(job.status) ? "Resume incomplete sections" : analysis ? "Analyze again" : "Begin extraction"}</button></div></div>
+    <dialog ref={writeChoice} className={`editor ${styles.writeChoice}`} aria-labelledby="extraction-write-title"
+      onCancel={(event) => { event.preventDefault(); event.stopPropagation(); writeChoice.current?.close(); }}>
+      <header><h2 id="extraction-write-title">Apply extraction to {phaseName}</h2></header>
+      <div className={styles.writeChoiceCopy}>
+        <p>This phase already has schedule rows. Choose what to do with them.</p>
+        <ul>
+          <li><strong>Add new rows</strong> keeps the current rows and adds new results as AI drafts.</li>
+          <li><strong>Replace existing rows</strong> replaces the schedule rows in each tab that gets results after extraction completes.</li>
+        </ul>
+      </div>
+      <footer>
+        <button type="button" autoFocus className="button secondary" onClick={() => writeChoice.current?.close()}>Cancel</button>
+        <button type="button" className="button" onClick={() => startWithChoice("add")}>Add new rows</button>
+        <button type="button" className="button danger" onClick={() => startWithChoice("replace")}>Replace existing rows</button>
+      </footer>
+    </dialog>
+      {current && <div className="analysis-panel"><div className="panel-heading"><div><h3>Extract schedules &amp; find handing pages</h3><p>Choose Begin extraction to find schedules and handing pages, then save schedule drafts to your phase. Handing is entered manually. Processing continues in the background after you start it.</p></div><div className="doc-analysis-actions"><button className="button secondary" onClick={() => void openDocument()}><ExternalLink size={15}/>Open full PDF</button><button className="button" disabled={busy || reviewSaving || !phaseId} onClick={beginAnalysis}>{busy ? <LoaderCircle size={16} className="document-spinner" aria-hidden="true"/> : <Sparkles size={16}/>} {busy ? activeStep === "locate" ? "Finding schedule pages…" : "Extracting phase data…" : job && ["partial", "failed"].includes(job.status) ? "Resume incomplete sections" : analysis ? "Analyze again" : "Begin extraction"}</button></div></div>
         <ol className="document-analysis-steps" aria-label="Document analysis progress" aria-live="polite">
           <li className={`${activeStep === "locate" ? "is-running" : scheduleSearchComplete ? "is-complete" : ""}`}>
             <span className="document-step-icon">{activeStep === "locate" ? <LoaderCircle size={16} className="document-spinner"/> : scheduleSearchComplete ? <Check size={16} className="document-check"/> : <span>1</span>}</span>

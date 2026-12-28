@@ -119,7 +119,7 @@ export async function planExtraction(jobId: string) {
     relevantPages: selected.map(f => ({ page: f.page, section: f.kinds.join(", "), reason: f.evidence, confidence: 0.9 })),
     indexedPageCount: pages.length, candidatePageCount: selected.length, scannedPageCount: pages.filter(page => !page.text.trim()).length, uncertainties: [] as string[],
   };
-  await updateJob(jobId, { status: "extracting", description, analysis,
+  await updateJob(jobId, { status: "extracting", description, analysis: { ...analysis, phaseWrite: job.analysis?.phaseWrite },
     progress: { ...job.progress, uncheckedPages, preparingPages: selected.length, preparedPages: 0,
       message: `Schedule search complete. Preparing ${selected.length} relevant pages for extraction…` } });
   const { error: saveError } = await db.from("project_documents").update({ description, analysis, status: "indexed" }).eq("id", document.id);

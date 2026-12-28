@@ -3,7 +3,8 @@ import { start, getRun } from "workflow/api";
 import { documentExtraction } from "@/workflows/document-extraction";
 import { workerClient, updateJob, PUBLICATION_VERSION } from "@/lib/drawing-takeoff/job-store";
 import { phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
-import { hasExplicitExtractionRequest } from "@/lib/drawing-takeoff/start-request";
+import { planPhaseWrite } from "@/lib/drawing-takeoff/phase-write";
+import { hasExplicitExtractionRequest, isExtractionWriteMode } from "@/lib/drawing-takeoff/start-request";
 import type { ProjectPhase } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -39,13 +40,18 @@ export async function POST(request: Request) {
     const resume = !!prior && (["partial", "failed"].includes(prior.status)
       || (prior.status === "complete" && prior.analysis?.publicationVersion !== PUBLICATION_VERSION))
       && JSON.stringify(prior.manual_pages) === JSON.stringify(pages);
+    if (body.writeMode !== undefined && !isExtractionWriteMode(body.writeMode)) {
+      return Response.json({ error: "Choose Add new rows or Replace existing rows." }, { status: 400 });
+    }
+    if (phaseHasTakeoffData(phase.data) && !body.writeMode) {
+      return Response.json({ requiresWriteMode: true, error: "Choose how to apply the extraction results." }, { status: 409 });
+    }
+    const phaseWrite = body.writeMode ? planPhaseWrite(body.writeMode, phase.data) : prior && resume ? prior.analysis?.phaseWrite : undefined;
     let job = prior;
     if (!resume) {
-      const rows = ["openings", "walls", "doorTypes", "hardware"].flatMap(kind => phase.data[kind as keyof typeof phase.data] as Array<Record<string, unknown>> || []);
-      const onlyThisDocumentDrafts = rows.length > 0 && rows.every(row => row.sourceDocumentId === body.documentId && row.reviewState === "ai-draft");
       const result = await db.from("document_extraction_jobs").insert({ document_id: body.documentId, project_id: body.projectId, phase_id: body.phaseId,
         created_by: user.id, actor_email: user.email, manual_pages: pages,
-        import_enabled: !phaseHasTakeoffData(phase.data) || onlyThisDocumentDrafts }).select().single();
+        import_enabled: true, analysis: { phaseWrite } }).select().single();
       if (result.error) {
         if (result.error.code === "23505") {
           const { data: running } = await db.from("document_extraction_jobs").select("*").eq("document_id", body.documentId).eq("phase_id", body.phaseId).in("status", ["queued", "indexing", "locating", "extracting"]).maybeSingle();
@@ -57,9 +63,10 @@ export async function POST(request: Request) {
       job = result.data;
     }
     if (resume) {
-      const { data: claimed, error: claimError } = await db.from("document_extraction_jobs").update({ status: "queued", error: null, updated_at: new Date().toISOString() }).eq("id", job.id).eq("status", prior.status).select("id").maybeSingle();
+      const { data: claimed, error: claimError } = await db.from("document_extraction_jobs").update({ status: "queued", error: null, import_enabled: true, analysis: { ...prior.analysis, phaseWrite }, updated_at: new Date().toISOString() }).eq("id", job.id).eq("status", prior.status).select("id").maybeSingle();
       if (claimError) throw claimError;
       if (!claimed) return Response.json({ error: "This job has already resumed. Refresh progress." }, { status: 409 });
+      job = claimed;
     }
     try {
       const run = await start(documentExtraction, [job.id, resume]);
