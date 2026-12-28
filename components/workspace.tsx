@@ -69,6 +69,7 @@ import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
+import { HardwareVeHelp } from "./hardware-ve-help";
 import { Editor } from "./editor";
 import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
@@ -2022,7 +2023,15 @@ export default function Workspace() {
               <tr>
                 {columns.map((c) => (
                   <th key={c.key} data-column={c.key} aria-sort={kind === "hardware" && hardwareSort.key === c.key ? hardwareSort.direction === "asc" ? "ascending" : "descending" : undefined}>
-                    {kind === "hardware" ? <button type="button" className="hardware-sort" aria-label={`Sort by ${c.label}`} onClick={() => setHardwareSort((current) => ({ key: c.key, direction: current.key === c.key && current.direction === "asc" ? "desc" : "asc" }))}>{c.label}<span aria-hidden="true">{hardwareSort.key === c.key ? hardwareSort.direction === "asc" ? "↑" : "↓" : "↕"}</span></button> : c.label}
+                    {kind === "hardware" ? (
+                      <div className="hardware-column-heading">
+                        <button type="button" className="hardware-sort" aria-label={`Sort by ${c.label}`}
+                          onClick={() => setHardwareSort((current) => ({ key: c.key, direction: current.key === c.key && current.direction === "asc" ? "desc" : "asc" }))}>
+                          {c.label}<span aria-hidden="true">{hardwareSort.key === c.key ? hardwareSort.direction === "asc" ? "↑" : "↓" : "↕"}</span>
+                        </button>
+                        {c.key === "veSelected" && <HardwareVeHelp />}
+                      </div>
+                    ) : c.label}
                   </th>
                 ))}
                 {(kind || doorsGrid) && <th className="schedule-row-actions"><span className="sr-only">Actions</span></th>}
