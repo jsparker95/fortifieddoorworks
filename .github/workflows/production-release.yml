@@ -1,0 +1,100 @@
+name: Production release
+
+on:
+  schedule:
+    - cron: '30 23 * * *'
+      timezone: America/Chicago
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: Captured JSON from python3 scripts/production-release.py snapshot
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: fortified-production
+  queue: max
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      pull-requests: read
+      deployments: read
+      statuses: write
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      snapshot: ${{ steps.plan.outputs.snapshot }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: python3 scripts/production-release.py plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SNAPSHOT: ${{ inputs.snapshot }}
+
+  checks:
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+    outputs:
+      tree: ${{ steps.prepare.outputs.tree }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: prepare
+        run: python3 scripts/production-release.py prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BASE: ${{ needs.plan.outputs.base }}
+          RELEASE_SNAPSHOT: ${{ needs.plan.outputs.snapshot }}
+          PRODUCTION_MIGRATIONS_VERIFIED: ${{ vars.PRODUCTION_MIGRATIONS_VERIFIED }}
+          CANDIDATE_DIR: ${{ runner.temp }}/candidate
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ runner.temp }}/candidate/package-lock.json
+      - name: Check the combined candidate
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          npm ci
+          bash "$GITHUB_WORKSPACE/scripts/release-checks.sh"
+          python3 -B -m unittest discover -s tests -p 'test_production_release.py'
+
+  publish:
+    needs: [plan, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      pull-requests: read
+      deployments: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Publish the checked tree and verify the live deployment
+        run: python3 scripts/production-release.py publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BASE: ${{ needs.plan.outputs.base }}
+          RELEASE_SNAPSHOT: ${{ needs.plan.outputs.snapshot }}
+          TESTED_TREE: ${{ needs.checks.outputs.tree }}
+          PRODUCTION_MIGRATIONS_VERIFIED: ${{ vars.PRODUCTION_MIGRATIONS_VERIFIED }}

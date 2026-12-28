@@ -1,20 +1,35 @@
-name: Check application
-on: [push, pull_request]
+name: Check release infrastructure
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'scripts/production-release.py'
+      - 'scripts/release-checks.sh'
+      - 'scripts/write-release-sha.mjs'
+      - 'tests/test_production_release.py'
+      - 'vercel.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fortified-release-infrastructure-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
+      - run: python3 -B -m unittest discover -s tests -p 'test_production_release.py'
       - run: npm ci
-      - run: npm audit --audit-level=high
-      - run: npm test
-      - run: npm run typecheck
-      - run: npm run build
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
-      - run: npm run verify:pdf-runtime
+      - run: bash scripts/release-checks.sh

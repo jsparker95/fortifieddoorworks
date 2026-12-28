@@ -64,3 +64,5 @@ See [access-management deployment and verification](docs/access-management.md) b
 ## Scope and remaining source dependencies
 
 The recovered Apps Script builds a Google Docs submittal from each opening, its frame, door and hardware; the replacement PDF follows that per-opening content pattern. The linked Google Docs template and label-generator script remain inaccessible, so final approval-package styling and label-stock alignment still need comparison against accessible copies or physical print samples. The local label sample is matched for size and content layout; print a physical sheet before production use to confirm stock alignment.
+
+Production release queue, immediate dispatch, migration gates, and recovery are documented in [Production releases](docs/production-release.md).

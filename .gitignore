@@ -10,3 +10,5 @@ local-data/
 docs/requirements.md
 .vercel
 /.swc
+
+/public/release-sha.txt
