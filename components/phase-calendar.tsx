@@ -1,0 +1,108 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { scheduledActivities, validScheduleEvent, type PhaseScheduleEvent, type ScheduledActivity } from "@/lib/phase-schedule";
+import type { Project } from "@/lib/types";
+
+type CalendarEntry = PhaseScheduleEvent & { projectId: string; phaseId: string; projectName: string; phaseName: string };
+const dateKey = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+  .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, "0")).join("-");
+
+export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange }: {
+  projects: Project[];
+  projectId?: string;
+  phaseId?: string;
+  editable: boolean;
+  onChange: (projectId: string, phaseId: string, event: PhaseScheduleEvent, remove?: boolean) => Promise<void>;
+}) {
+  const [month, setMonth] = useState(() => new Date());
+  const [selection, setSelection] = useState<CalendarEntry | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
+  const filteredProjects = projects.filter((project) => project.status !== "Archived" && (!projectId || project.id === projectId));
+  const candidates = filteredProjects.flatMap((project) => (project.data.phases || [])
+    .filter((phase) => !phaseId || phase.id === phaseId)
+    .map((phase) => ({ projectId: project.id, projectName: project.name, phaseId: phase.id, phaseName: phase.name, events: phase.data.scheduledWork || [] })));
+  const byDay = new Map<string, CalendarEntry[]>();
+  for (const { events, ...context } of candidates) for (const event of events) {
+    const day = byDay.get(event.date) || [];
+    day.push({ ...event, ...context });
+    byDay.set(event.date, day);
+  }
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  function move(delta: number) { setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1)); }
+  function add(date = dateKey(new Date())) {
+    const candidate = candidates[0];
+    if (!editable || !candidate) return;
+    const { events: _, ...context } = candidate;
+    setSelection({ ...context, id: "", activity: "Production", date, time: "", notes: "" });
+    setError("");
+  }
+  async function save(event: FormEvent<HTMLFormElement>, remove = false) {
+    event.preventDefault();
+    if (!selection || !validScheduleEvent(selection) || !editable || working) return;
+    setWorking(true);
+    setError("");
+    const { id, activity, date, time, notes } = selection;
+    try {
+      await onChange(selection.projectId, selection.phaseId, { id: id || crypto.randomUUID(), activity, date, time, notes: notes.trim() }, remove);
+      setMonth(new Date(`${date}T12:00:00`));
+      setSelection(null);
+    } catch (failure) { setError((failure as { message?: string }).message || "Could not save this schedule change."); }
+    finally { setWorking(false); }
+  }
+  return <section className="panel phase-calendar">
+    <div className="panel-heading"><h2>{phaseId ? "Phase schedule" : "Calendar"}</h2>
+      <div className="actions">
+        <button type="button" className="icon-button" aria-label="Previous month" onClick={() => move(-1)}><ChevronLeft size={18} /></button>
+        <strong>{month.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</strong>
+        <button type="button" className="icon-button" aria-label="Next month" onClick={() => move(1)}><ChevronRight size={18} /></button>
+        {editable && <button type="button" className="button" disabled={!candidates.length} onClick={() => add(dateKey(month))}>Schedule work</button>}
+      </div>
+    </div>
+    {selection && <form className="form-grid" onSubmit={(event) => void save(event, (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove")}>
+      <label>Project and phase<select required value={selection.phaseId} disabled={Boolean(selection.id)}
+        onChange={(event) => {
+          const candidate = candidates.find((item) => item.phaseId === event.target.value);
+          if (!candidate) return;
+          const { events: _, ...context } = candidate;
+          setSelection({ ...selection, ...context });
+        }}>
+        {candidates.map((item) => <option key={item.phaseId} value={item.phaseId}>{item.projectName} · {item.phaseName}</option>)}
+      </select></label>
+      <label>Activity<select value={selection.activity} onChange={(event) => setSelection({ ...selection, activity: event.target.value as ScheduledActivity })}>
+        {scheduledActivities.map((activity) => <option key={activity}>{activity}</option>)}
+      </select></label>
+      <label>Date<input required type="date" value={selection.date} onChange={(event) => setSelection({ ...selection, date: event.target.value })} /></label>
+      <label>Local time<input type="time" value={selection.time} onChange={(event) => setSelection({ ...selection, time: event.target.value })} /></label>
+      <label className="wide">Notes<textarea maxLength={500} rows={2} value={selection.notes} onChange={(event) => setSelection({ ...selection, notes: event.target.value })} /></label>
+      <div className="actions">
+        <button className="button" disabled={working}>Save</button>
+        {selection.id && <button value="remove" className="button secondary" disabled={working}>Remove event</button>}
+        <button type="button" className="button secondary" disabled={working} onClick={() => setSelection(null)}>Cancel</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </form>}
+    <div className="table-scroll">
+      <div className="phase-calendar-grid" aria-label="Calendar month">
+        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <strong className="calendar-weekday" key={label}>{label}</strong>)}
+        {Array.from({ length: first.getDay() }, (_, i) => <div aria-hidden="true" key={`blank-${i}`} />)}
+        {Array.from({ length: days }, (_, i) => {
+          const day = dateKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
+          return <div className="calendar-day" key={day}>
+            {editable && candidates.length ? <button type="button" className="icon-button" aria-label={`Schedule work on ${day}`} onClick={() => add(day)}>{i + 1}</button> : <span>{i + 1}</span>}
+            {(byDay.get(day) || []).sort((a, b) => a.time.localeCompare(b.time)).map((event) => (
+              <button type="button" className="calendar-event" key={event.id} disabled={!editable} title={event.notes}
+                onClick={() => { setSelection(event); setError(""); }}>
+                <strong>{event.activity}{event.time ? ` · ${event.time}` : ""}</strong>
+                {!phaseId && <span>{event.projectName} · {event.phaseName}</span>}
+                {phaseId && event.notes && <span>{event.notes}</span>}
+              </button>))}
+          </div>;
+        })}
+      </div>
+    </div>
+  </section>;
+}

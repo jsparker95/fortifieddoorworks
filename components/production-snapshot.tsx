@@ -1,4 +1,6 @@
 import type { ProjectPhase } from "@/lib/types";
+import { fulfillmentProgress } from "@/lib/fulfillment-progress";
+import type { FulfillmentMode } from "@/lib/project-fulfillment";
 import { summarizeProductionSnapshot } from "@/lib/production-snapshot";
 
 export function ProductionSnapshot({
@@ -6,15 +8,17 @@ export function ProductionSnapshot({
   phases,
   delivering,
   installing,
+  mode,
   className = "",
 }: {
   title: string;
   phases: readonly ProjectPhase[];
   delivering: boolean;
   installing: boolean;
+  mode?: FulfillmentMode;
   className?: string;
 }) {
-  const rows = summarizeProductionSnapshot(phases, delivering, installing);
+  const rows = mode ? fulfillmentProgress(phases, mode) : summarizeProductionSnapshot(phases, delivering, installing);
 
   return (
     <section className={`panel ${className}`.trim()}>

@@ -2627,3 +2627,11 @@ th,
 .dashboard-detail-panel dd { margin: 4px 0 0; font-size: 1.6rem; font-weight: 700; }
 .dashboard-detail-panel ul { margin-block: 8px; padding-inline-start: 20px; }
 .dashboard-detail-panel li { padding-block: 3px; }
+
+.phase-calendar { margin-block: 12px; padding: 16px; }
+.phase-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(90px, 1fr)); border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
+.calendar-weekday, .calendar-day, .phase-calendar-grid > div[aria-hidden] { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 5px; }
+.calendar-weekday { text-align: center; color: var(--muted); }
+.calendar-day { min-height: 70px; }
+.calendar-event { display: grid; gap: 1px; width: 100%; text-align: start; background: var(--soft); font: inherit; font-size: .75rem; color: var(--ink); text-wrap: pretty; border: 0; border-radius: 4px; padding: 5px; margin: 3px 0; }
+.calendar-event:enabled { cursor: pointer; }

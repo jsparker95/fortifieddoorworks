@@ -16,6 +16,8 @@ const contentFrom = (data: Partial<ProjectData>): PhaseContent => ({
   milestones: data.milestones || {},
   references: Array.isArray(data.references) ? data.references : [],
   links: Array.isArray(data.links) ? data.links : [],
+  scheduledWork: data.scheduledWork,
+  invoicedAt: data.invoicedAt,
   installerPlanPages: data.installerPlanPages,
   takeoffSelection: data.takeoffSelection || {},
   installRates: data.installRates || {},
@@ -202,6 +204,8 @@ export function makeSplit(
     createdAt: new Date().toISOString(),
     data: splitContent((id) => selected.has(id)),
   };
+  // Keep phase appointments with the first resulting phase. Do not create duplicate calendar events.
+  second.data.scheduledWork = [];
   const phases = (data.phases || []).flatMap((phase) =>
     phase.id === source.id ? [first, second] : [phase],
   );
