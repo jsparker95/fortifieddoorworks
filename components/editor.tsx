@@ -59,6 +59,16 @@ export function Editor({
 }) {
   const [row, setRow] = useState(initial),
     [error, setError] = useState("");
+  function changeChoice(key: string, value: string) {
+    setRow((current) => {
+      if (current[key] === value) return current;
+      const next = { ...current, [key]: value };
+      for (const field of fields) {
+        if (field.dependsOn?.key === key) next[field.key] = "";
+      }
+      return next;
+    });
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -114,11 +124,7 @@ export function Editor({
                 />
               ) : choices ? (
                 <select value={String(row[f.key] ?? "")} required={f.required} disabled={choices.length === 0}
-                  onChange={(event) => {
-                    const next = { ...row, [f.key]: event.target.value };
-                    for (const dependent of fields.filter((field) => field.dependsOn?.key === f.key)) next[dependent.key] = "";
-                    setRow(next);
-                  }}>
+                  onChange={(event) => changeChoice(f.key, event.target.value)}>
                   <option value="">Select {f.label.toLowerCase()}</option>
                   {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
@@ -128,9 +134,7 @@ export function Editor({
                     list={"opts-" + f.key}
                     value={String(row[f.key] ?? "")}
                     required={f.required}
-                    onChange={(e) =>
-                      setRow({ ...row, [f.key]: e.target.value })
-                    }
+                    onChange={(event) => changeChoice(f.key, event.target.value)}
                   />
                   <datalist id={"opts-" + f.key}>
                     {f.options.map((o) => (
