@@ -5,14 +5,16 @@ import { ExternalLink, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Kind, ProjectDocument, ProjectPhase, Row } from "@/lib/types";
 import { projectFileFolders, type InstallerPlanPage, type ProjectFileFolder } from "@/lib/project-file-folders";
+import type { AddHardwareGroup } from "./hardware-group-picker";
 import { DocumentManager } from "./document-manager";
 
-export function ProjectFileDialog({ document, phases, activePhaseId, onClose, onUpdated, onApply, onProgressSaved, canRemove, onPin }: {
+export function ProjectFileDialog({ document, phases, activePhaseId, onClose, onUpdated, onApply, onProgressSaved, canRemove, onPin, onAddHardwareGroup }: {
   document: ProjectDocument; phases: ProjectPhase[]; activePhaseId: string;
   onClose: () => void; onUpdated: (document: ProjectDocument) => void;
   canRemove: boolean;
   onPin: (phaseId: string, page: InstallerPlanPage) => Promise<void>;
   onProgressSaved?: () => Promise<void>;
+  onAddHardwareGroup: (phaseId: string, ...args: Parameters<AddHardwareGroup>) => Promise<void>;
   onApply: (phaseId: string, rows: Partial<Record<Kind, Row[]>>, onlyIfEmpty?: boolean) => boolean | void | Promise<boolean | void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -160,7 +162,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
             </select>
           </label>
           {phase ? <DocumentManager key={`${document.id}:${phase.id}`} projectId={document.project_id} phaseId={phase.id} phaseName={phase.name}
-            document={document} phaseRows={phase.data} onProgressSaved={onProgressSaved} onApply={(rows, onlyIfEmpty) => onApply(phase.id, rows, onlyIfEmpty)}
+            document={document} phaseRows={phase.data} onProgressSaved={onProgressSaved} onAddHardwareGroup={(...args) => onAddHardwareGroup(phase.id, ...args)} onApply={(rows, onlyIfEmpty) => onApply(phase.id, rows, onlyIfEmpty)}
             onAnalyzed={(analysis, nextDescription, status) => onUpdated({ ...latestDocument.current, analysis, description: nextDescription, status, page_count: Number(analysis.indexedPageCount) || document.page_count })} /> :
             <p>Create a project phase before extracting openings.</p>}
         </div>}

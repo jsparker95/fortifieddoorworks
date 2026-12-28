@@ -70,6 +70,9 @@ import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same,
 import { Field, fields } from "@/lib/fields";
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { HardwareVeHelp } from "./hardware-ve-help";
+import { HardwareGroupSettings } from "./hardware-group-settings";
+import { HardwareGroupPicker, type AddHardwareGroup } from "./hardware-group-picker";
+import { addHardwareGroup, groupHardwareRows } from "@/lib/hardware-group-library";
 import { Editor } from "./editor";
 import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
@@ -622,6 +625,22 @@ export default function Workspace() {
   }
   function updateData(data: ProjectData) {
     if (active) update({ ...active, data: persistActivePhase(data) });
+  }
+  async function addLibraryGroupToPhase(phaseId: string, ...[template, groupId, openingId]: Parameters<AddHardwareGroup>) {
+    const project = activeRef.current;
+    if (!project || operation.current) throw new Error("Wait for the current save to finish, then try again.");
+    const data = persistActivePhase(project.data);
+    const phase = data.phases?.find(item => item.id === phaseId);
+    if (!phase) throw new Error("The selected phase is no longer available.");
+    const updated = addHardwareGroup(phase.data, template, groupId, openingId);
+    if (updated === phase.data) return;
+    const next = { ...project, data: {
+      ...data,
+      ...(data.activePhaseId === phaseId ? updated : {}),
+      phases: data.phases?.map(item => item.id === phaseId ? { ...item, data: updated } : item),
+    } };
+    update(next);
+    if (!await saveProject(next)) throw new Error("The group could not be saved. Resolve the project’s save error and retry.");
   }
   async function markCandidateReviewed(kind: Kind, row: Row) {
     if (!active || row.reviewState !== "ai-draft") return;
@@ -1946,16 +1965,9 @@ export default function Workspace() {
         .toLowerCase()
         .includes(tableQuery.toLowerCase()),
     );
-    const sorted = kind === "hardware"
-      ? filtered.map((row, index) => ({ row, index })).sort((a, b) => {
-        const comparison = str(a.row[hardwareSort.key]).localeCompare(
-          str(b.row[hardwareSort.key]), undefined, { numeric: true, sensitivity: "base" },
-        );
-        return comparison === 0
-          ? a.index - b.index
-          : comparison * (hardwareSort.direction === "asc" ? 1 : -1);
-      }).map(({ row }) => row)
-      : filtered;
+    const sorted: { row: Row; band?: number; startsGroup: boolean }[] = kind === "hardware"
+      ? groupHardwareRows(filtered.filter(row => [row.group, row.brand, row.component, row.qty, row.frameMod, row.doorMod, row.doorPrep, row.veBrand, row.veComponent].some(value => str(value).trim())), hardwareSort)
+      : filtered.map(row => ({ row, band: undefined, startsGroup: false }));
     const renderCell = (row: Row, { key, label, calculated }: ScheduleColumn) => {
       const value = row[key];
       const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
@@ -1995,7 +2007,7 @@ export default function Workspace() {
           <div className="table-toolbar frame-schedule-toolbar">
             <div className="frame-schedule-heading">
               <h2>Frame schedule</h2>
-              <span className="muted">{filtered.length} records</span>
+              <span className="muted">{sorted.length} records</span>
             </div>
             <div className="frame-schedule-actions">
               {searchRows}
@@ -2009,9 +2021,10 @@ export default function Workspace() {
         ) : (
           <div className="table-toolbar">
             {searchRows}
-            <span className="muted">{filtered.length} records</span>
+            <span className="muted">{sorted.length} records</span>
             {kind && (
               <>
+                {kind === "hardware" && <button className="button" onClick={() => rowEditor("hardware")}><Plus size={16} /> Add hardware item</button>}
                 <button className="button secondary" onClick={() => exportRows(kind)}>CSV</button>
                 <button className="button secondary" onClick={() => bulk(kind)}>Paste rows</button>
               </>
@@ -2059,8 +2072,8 @@ export default function Workspace() {
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map((r) => (
-                <tr key={r.id} className={r.deleted ? "excluded" : ""}>
+              {visibleRows.map(({ row: r, band, startsGroup }) => (
+                <tr key={r.id} className={r.deleted ? "excluded" : ""} data-hardware-band={band} data-hardware-group-start={startsGroup || undefined}>
                   {columns.map((c, i) => (
                     <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
                       {wideGrid && <span className="phase-cell-label">{c.label}</span>}
@@ -2107,7 +2120,7 @@ export default function Workspace() {
                   )}
                 </tr>
               ))}
-              {kind && draft && (
+              {kind && kind !== "hardware" && draft && (
                 <tr className="inline-add-row" aria-label="New row">
                   {columns.map((column, index) => {
                     const fieldKey = column.key;
@@ -2131,14 +2144,13 @@ export default function Workspace() {
               )}
             </tbody>
           </table>
-          {!filtered.length && (
+          {!sorted.length && (
             <div className="empty">
               <Layers />
               <h3>No matching records</h3>
               <p>
-                {kind
-                  ? "Use the blank row to add a record."
-                  : "Try a different search."}
+                {kind === "hardware" ? "Add a hardware item or choose a library group."
+                  : kind ? "Use the blank row to add a record." : "Try a different search."}
               </p>
             </div>
           )}
@@ -2681,7 +2693,8 @@ export default function Workspace() {
                     </button>
                   ))}
                 </nav>
-                {cat === "AI Prompts" ? <ExtractionPromptSettings demo={demo} writable={demo || role === "manager" || role === "global_admin"} /> : cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
+                {cat === "Hardware Groups" ? <HardwareGroupSettings demo={demo} writable={canManageProduction(role)} />
+                  : cat === "AI Prompts" ? <ExtractionPromptSettings demo={demo} writable={demo || role === "manager" || role === "global_admin"} /> : cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
                   writable={demo || role === "manager" || role === "global_admin"}
                   onChange={(entry) => {
                     setProjectStatuses((rows) => [...rows.filter((row) => row.id !== entry.id), entry]
@@ -2844,6 +2857,7 @@ export default function Workspace() {
                   canRemove={role === "global_admin" && !demo} onPin={saveInstallerShortcut}
                   phases={active.data.phases || [activePhase(active.data)]}
                   activePhaseId={activePhase(active.data).id}
+                  onAddHardwareGroup={addLibraryGroupToPhase}
                   onProgressSaved={async () => {
                     const projectId = active.id;
                     const before = activeRef.current;
@@ -3026,6 +3040,13 @@ export default function Workspace() {
               )}
               {kindNames[section] && (
                 <section className="panel">
+                  {section === "Hardware" && !demo && (
+                    <details className="hardware-group-chooser">
+                      <summary>Use a library group</summary>
+                      <HardwareGroupPicker key={activePhase(active.data).id} openings={active.data.openings}
+                        onAdd={(...args) => addLibraryGroupToPhase(activePhase(active.data).id, ...args)} />
+                    </details>
+                  )}
                   {table(
                     section === "Hardware"
                       ? hardwareReviewRows(active.data, derived.hardware)
