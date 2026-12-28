@@ -6,15 +6,16 @@ import type { Project } from "./types";
 export async function saveGeneratedProjectFile(project: Project, type: string, file: File) {
   const id = crypto.randomUUID();
   const revision = new Date().toISOString().replace("T", " ").replace("Z", " UTC");
-  const filename = `${file.name.replace(/\.pdf$/i, "").slice(0, 206)} · ${revision}.pdf`;
-  const path = `${project.id}/project/${id}/document.pdf`;
+  const extension = /\.xlsx$/i.test(file.name) ? "xlsx" : "pdf";
+  const filename = `${file.name.replace(/\.(?:pdf|xlsx)$/i, "").slice(0, 206)} · ${revision}.${extension}`;
+  const path = `${project.id}/project/${id}/document.${extension}`;
   const storage = supabase.storage.from("project-documents");
   if (file.size > RESUMABLE_UPLOAD_THRESHOLD) {
     const session = await supabase.auth.getSession();
     if (!session.data.session) throw new Error("Sign in again to save this document.");
     await uploadLargeProjectFile(file, path, session.data.session.access_token, () => {});
   } else {
-    const uploaded = await storage.upload(path, file, { contentType: "application/pdf" });
+    const uploaded = await storage.upload(path, file, { contentType: file.type });
     if (uploaded.error) throw uploaded.error;
   }
   const saved = await supabase.from("project_documents").insert({

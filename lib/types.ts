@@ -23,6 +23,9 @@ export type ElevationDrawing = {
   notes: string;
 };
 export type WoodDoorOrder = {
+  netWidth?: string;
+  netHeight?: string;
+  orderQuantity?: string;
   openingId: string;
   manufacturer: string;
   species: string;
