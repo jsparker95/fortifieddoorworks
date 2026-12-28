@@ -71,6 +71,7 @@ import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-do
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
 import { fulfillmentProgress, fulfillmentApplies, fulfillmentItemForStage, phaseInvoiceState, visibleFulfillmentStages } from "@/lib/fulfillment-progress";
 import { PhaseCalendar } from "./phase-calendar";
+import { PhaseActionsMenu } from "./phase-actions-menu";
 import { validScheduleEvent, type PhaseScheduleEvent } from "@/lib/phase-schedule";
 import { ExtractionPromptSettings } from "./extraction-prompt-settings";
 import { ProjectStatusSettings } from "./project-status-settings";
@@ -2816,10 +2817,14 @@ export default function Workspace() {
                         <button className="phase-list-open" onClick={() => switchPhase(phase.id)}>
                           <span className="phase-list-number">{String(index + 1).padStart(2, "0")}</span>
                           <span className="phase-list-copy"><strong>{phase.name}</strong><small>{phase.data.openings.length} openings</small></span>
-                          <ArrowUpRight size={18} />
                         </button>
-                        <button className="icon-button" aria-label={`Rename ${phase.name}`} title="Rename phase" onClick={() => renamePhase(phase)}><Pencil size={16} /></button>
-                        {role === "global_admin" && !demo && <button className="button secondary" aria-label={`Delete phase ${phase.name}`} disabled={busy} onClick={() => beginDeletion(phase)}><Trash2 size={16} /> Delete phase</button>}
+                        <PhaseActionsMenu
+                          phaseName={phase.name}
+                          onOpen={() => void switchPhase(phase.id)}
+                          onRename={() => renamePhase(phase)}
+                          onDelete={role === "global_admin" && !demo ? () => beginDeletion(phase) : undefined}
+                          deleteDisabled={busy}
+                        />
                       </div>
                     ))}
                     {!(active.data.phases || []).length && <div className="empty"><Layers /><h3>No phases yet</h3><p>Create a phase to organize this project’s work.</p></div>}
