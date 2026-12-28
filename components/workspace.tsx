@@ -20,6 +20,7 @@ import {
   LogOut,
   ChevronRight,
   Copy,
+  ClipboardPaste,
   Pencil,
   Trash2,
   AlertCircle,
@@ -71,7 +72,7 @@ import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-do
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
 import { fulfillmentProgress, fulfillmentApplies, fulfillmentItemForStage, phaseInvoiceState, visibleFulfillmentStages } from "@/lib/fulfillment-progress";
 import { PhaseCalendar } from "./phase-calendar";
-import { PhaseActionsMenu } from "./phase-actions-menu";
+import { OverflowActionsMenu, PhaseActionsMenu } from "./phase-actions-menu";
 import { validScheduleEvent, type PhaseScheduleEvent } from "@/lib/phase-schedule";
 import { ExtractionPromptSettings } from "./extraction-prompt-settings";
 import { ProjectStatusSettings } from "./project-status-settings";
@@ -1994,33 +1995,46 @@ export default function Workspace() {
       if (choices) return <select key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
       return <input key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
     };
+    const searchRows = (
+      <div className="search">
+        <Search size={16} aria-hidden="true" />
+        <input
+          aria-label="Search rows"
+          placeholder="Find an opening, component, or detail…"
+          value={tableQuery}
+          onChange={(event) => setTableQuery(event.target.value)}
+        />
+      </div>
+    );
     return (
       <>
-        <div className="table-toolbar">
-          <div className="search">
-            <Search size={16} />
-            <input
-              aria-label="Search rows"
-              placeholder="Find an opening, component, or detail…"
-              value={tableQuery}
-              onChange={(e) => setTableQuery(e.target.value)}
-            />
+        {framesGrid ? (
+          <div className="table-toolbar frame-schedule-toolbar">
+            <div className="frame-schedule-heading">
+              <h2>Frame schedule</h2>
+              <span className="muted">{filtered.length} records</span>
+            </div>
+            <div className="frame-schedule-actions">
+              {searchRows}
+              <button className="button" onClick={() => rowEditor("openings")}><Plus size={16} /> Add opening</button>
+              <OverflowActionsMenu label="Frame schedule actions" alignBelow actions={[
+                { name: "CSV", icon: <Download size={16} aria-hidden="true" />, onClick: () => exportRows("openings") },
+                { name: "Paste rows", icon: <ClipboardPaste size={16} aria-hidden="true" />, onClick: () => bulk("openings") },
+              ]} />
+            </div>
           </div>
-          <span className="muted">{filtered.length} records</span>
-          {kind && (
-            <>
-              <button
-                className="button secondary"
-                onClick={() => exportRows(kind)}
-              >
-                CSV
-              </button>
-              <button className="button secondary" onClick={() => bulk(kind)}>
-                Paste rows
-              </button>
-            </>
-          )}
-        </div>
+        ) : (
+          <div className="table-toolbar">
+            {searchRows}
+            <span className="muted">{filtered.length} records</span>
+            {kind && (
+              <>
+                <button className="button secondary" onClick={() => exportRows(kind)}>CSV</button>
+                <button className="button secondary" onClick={() => bulk(kind)}>Paste rows</button>
+              </>
+            )}
+          </div>
+        )}
         {readableGrid && <p className="record-scroll-hint" id={`record-grid-hint-${kind}`}>Scroll horizontally for more fields. Use the edit icon to view a complete row.</p>}
         <InfiniteRecordTable
           key={JSON.stringify([active?.id, active?.data.activePhaseId, section, tableQuery, kind === "hardware" ? hardwareSort : null])}
@@ -2244,7 +2258,7 @@ export default function Workspace() {
             </button>
           </div>
         </header>
-        <main className="content" inert={busy || profileSaving || avatarBusy}>
+        <main className={active && phaseDetail ? "content phase-workspace-content" : "content"} inert={busy || profileSaving || avatarBusy}>
           {view === "Profile" ? (
             <section className="profile-page" aria-busy={profileSaving || avatarBusy}>
               <button type="button" className="back-link" onClick={closeProfile}>
@@ -2874,20 +2888,8 @@ export default function Workspace() {
           )}
           {active && derived && phaseDetail && (
             <>
-              <div className="phase-workspace-header"><button
-                className="back-link"
-                onClick={async () => {
-                  if (dirty) {
-                    if (busy) { setNotice("Saving is still in progress. Wait a moment, then return to phases."); return; }
-                    if (!(await saveProject())) return;
-                  }
-                  setPhaseDetail(false); setNotice(""); setError(""); if (active) router.push(`/projects/${active.id}`);
-                }}
-              >
-                <ArrowLeft size={16} /> All phases
-              </button>
-              <div className="page-heading detail-heading">
-                <div>
+              <div className="phase-workspace-header">
+                <div className="phase-workspace-title">
                   <h1 className="project-phase-title">
                     <span>{active.name}</span>
                     <span className="project-phase-separator" aria-hidden="true">
@@ -2906,12 +2908,21 @@ export default function Workspace() {
                       ))}
                     </select>
                   </h1>
-                  <p>
-                    <span className="badge">{statusLabel(active)}</span>{" "}
-                    <span>{active.jobsite || "Jobsite not entered"}</span>
-                  </p>
+                  <span className="badge">{statusLabel(active)}</span>
                 </div>
                 <div className="actions">
+                  <button
+                    className="back-link"
+                    onClick={async () => {
+                      if (dirty) {
+                        if (busy) { setNotice("Saving is still in progress. Wait a moment, then return to phases."); return; }
+                        if (!(await saveProject())) return;
+                      }
+                      setPhaseDetail(false); setNotice(""); setError(""); if (active) router.push(`/projects/${active.id}`);
+                    }}
+                  >
+                    <ArrowLeft size={16} /> All phases
+                  </button>
                   <button className="button secondary" onClick={beginPhaseSplit}>
                     <Layers size={16} /> Split phase
                   </button>
@@ -2927,7 +2938,6 @@ export default function Workspace() {
                     <button className="button secondary" onClick={() => { autosaveBlocked.current = null; void saveProject(active); }}>Retry save</button>
                   )}
                 </div>
-              </div>
               </div>
               <nav className="tabs phase-workspace-tabs">
                 {sections.map((s) => (
@@ -3059,11 +3069,7 @@ export default function Workspace() {
                 </section>
               )}
               {section === "Frames" && (
-                <section className="panel phase-fit-panel">
-                  <div className="panel-heading">
-                    <h2>Frame schedule</h2>
-                    <button className="button" onClick={() => rowEditor("openings")}><Plus size={16} /> Add opening</button>
-                  </div>
+                <section className="panel frame-schedule-panel">
                   {table(active.data.openings.map((row) => frameViewById.get(row.id) || row), [
                     { key: "name", label: "Opening" },
                     { key: "width", label: "W" },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight, Ellipsis, Pencil, Trash2 } from "lucide-react";
 
 export function PhaseActionsMenu({ phaseName, onOpen, onRename, onDelete, deleteDisabled }: {
@@ -9,6 +9,23 @@ export function PhaseActionsMenu({ phaseName, onOpen, onRename, onDelete, delete
   onRename: () => void;
   onDelete?: () => void;
   deleteDisabled: boolean;
+}) {
+  return (
+    <OverflowActionsMenu label={`Actions for ${phaseName}`} actions={[
+      { name: "Open phase", icon: <ArrowUpRight size={16} aria-hidden="true" />, onClick: onOpen },
+      { name: "Rename phase", icon: <Pencil size={16} aria-hidden="true" />, onClick: onRename },
+      ...(onDelete ? [{
+        name: "Delete phase", icon: <Trash2 size={16} aria-hidden="true" />,
+        onClick: onDelete, disabled: deleteDisabled, destructive: true,
+      }] : []),
+    ]} />
+  );
+}
+
+export function OverflowActionsMenu({ label, actions, alignBelow = false }: {
+  label: string;
+  actions: { name: string; icon: ReactNode; onClick: () => void; disabled?: boolean; destructive?: boolean }[];
+  alignBelow?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const actionsId = useId();
@@ -35,7 +52,7 @@ export function PhaseActionsMenu({ phaseName, onOpen, onRename, onDelete, delete
   }
 
   return (
-    <div className="phase-actions" ref={container}
+    <div className={alignBelow ? "overflow-actions overflow-actions-below" : "overflow-actions"} ref={container}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -45,21 +62,18 @@ export function PhaseActionsMenu({ phaseName, onOpen, onRename, onDelete, delete
           dismiss();
         }
       }}>
-      <button type="button" className="icon-button phase-actions-trigger" ref={trigger}
-        aria-label={`Actions for ${phaseName}`} aria-expanded={open} aria-controls={actionsId}
+      <button type="button" className="icon-button overflow-actions-trigger" ref={trigger}
+        aria-label={label} aria-expanded={open} aria-controls={actionsId}
         onClick={() => setOpen((previous) => !previous)}>
         <Ellipsis size={20} aria-hidden="true" />
       </button>
-      <div id={actionsId} className="phase-actions-panel" hidden={!open} role="group" aria-label={`Actions for ${phaseName}`}>
-        <button type="button" onClick={() => run(onOpen)}>
-          <ArrowUpRight size={16} aria-hidden="true" /> Open phase
-        </button>
-        <button type="button" onClick={() => run(onRename)}>
-          <Pencil size={16} aria-hidden="true" /> Rename phase
-        </button>
-        {onDelete && <button type="button" className="phase-actions-delete" disabled={deleteDisabled} onClick={() => run(onDelete)}>
-          <Trash2 size={16} aria-hidden="true" /> Delete phase
-        </button>}
+      <div id={actionsId} className="overflow-actions-panel" hidden={!open} role="group" aria-label={label}>
+        {actions.map(({ name, icon, onClick, disabled, destructive }) => (
+          <button key={name} type="button" className={destructive ? "overflow-actions-delete" : undefined}
+            disabled={disabled} onClick={() => run(onClick)}>
+            {icon} {name}
+          </button>
+        ))}
       </div>
     </div>
   );
