@@ -15,6 +15,7 @@ import { inventoryWallNotes, reconcileWallNotes, wallCaptionAliases } from "./wa
 import { VECTOR_VERSION } from "./vector-pdf";
 import { canonicalBuilding, referencedDoorTypes, reconcileInventoriedRows,currentTaskInventory, isOpeningRowTypeEvidence, type Opening } from "./indexing";
 import { deduplicateDoors, normalizeMark } from "./geometry";
+import { applyPhaseWrite, type PhaseWritePlan } from "./phase-write";
 import { mapAnalysisToPhaseRows, mergePhaseCandidateRows, phaseCandidateKey } from "./phase-import";
 import { loadJob, listExtractionTasks, readIndex, updateJob, PUBLICATION_VERSION } from "./job-store";
 import type { Kind, ProjectPhase } from "../types";
@@ -170,11 +171,13 @@ export async function publishProgress(jobId: string, final = false) {
   if (pending) uncertainties.push(`${pending} extraction sections are saved and waiting for processing.`);
   for (const task of tasks.filter(task => task.status === "failed")) uncertainties.push(`PDF page ${task.input.pages.join(", ")}, ${task.kind}: ${task.error?.message || "section failed"}. Other results have been retained.`);
   const handedReviewLabels=reviewLabels.map(withoutAutomaticHanding);
-  const analysis = { ...job.analysis, ...output, publicationVersion: PUBLICATION_VERSION, handingMode:"page-references", doorwayObservations: kept, matchedDoorways,
+  const { phaseWrite, ...previousAnalysis } = job.analysis || {};
+  const plan = phaseWrite as PhaseWritePlan | undefined;
+  const analysis = { ...previousAnalysis, ...output, publicationVersion: PUBLICATION_VERSION, handingMode:"page-references", doorwayObservations: kept, matchedDoorways,
     annotationOpeningCandidates:handedReviewLabels,
     relevantPages: job.analysis?.relevantPages || [],
     uncertainties: [...new Set(uncertainties)], suppressedDuplicateDoorSymbols: detected.suppressed.length,
-    serverImported: job.import_enabled, extractionProgress: { completed, failed, pending, total: tasks.length },
+    serverImported: !plan && job.import_enabled, extractionProgress: { completed, failed, pending, total: tasks.length },
   };
   // Resolve references within a building, so identical type/set codes in separate
   // buildings cannot silently point at one another.
@@ -194,7 +197,42 @@ export async function publishProgress(jobId: string, final = false) {
   };
   const completeness=completenessReview({...phaseAnalysis,annotationOpeningCandidates:handedReviewLabels});
   Object.assign(phaseAnalysis,{completeness});
-  if (job.import_enabled) {
+  const partial = failed > 0 || pending > 0 || job.progress?.uncheckedPages > 0 || job.progress?.skippedTasks > 0;
+  let writeNote = "";
+  if (plan && final && (plan.mode === "add" || !partial)) {
+    const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
+    let saved = false;
+    for (let attempt = 0; attempt < 4 && !saved; attempt++) {
+      const { data: project, error: readError } = await db.from("projects").select("data,version").eq("id", job.project_id).single();
+      if (readError || !project) throw new Error("The project was removed before draft rows could be saved.");
+      const phases = project.data.phases as ProjectPhase[];
+      const phase = phases?.find(row => row.id === job.phase_id);
+      if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
+      const result = applyPhaseWrite(phase.data, additions, plan, jobId);
+      if (result.changed) {
+        const next = { ...project.data, phases: phases.map(row => row.id === phase.id ? { ...row, data: result.data } : row),
+          ...(project.data.activePhaseId === phase.id ? result.data : {}) };
+        const { data: written, error: writeError } = await db.from("projects").update({ data: next }).eq("id", job.project_id).eq("version", project.version).select("id").maybeSingle();
+        if (writeError) throw writeError;
+        if (!written) continue;
+      }
+      phaseAnalysis.serverImported = true;
+      const labels = { walls: "Wall Types", doorTypes: "Door Types", hardware: "Hardware", openings: "Frames and Doors" };
+      const kept = result.skipped.map(kind => labels[kind]);
+      writeNote = kept.length
+        ? ` Kept edits made during extraction in ${kept.join(", ")}. Run extraction again to replace those rows.`
+        : result.changed
+          ? " Results were saved in the phase tabs as AI drafts."
+          : " No additional schedule changes were needed.";
+      if (kept.length) phaseAnalysis.uncertainties.push(writeNote.trim());
+      saved = true;
+    }
+    if (!saved) throw new Error("The project is being edited concurrently. Resume extraction to retry applying the results.");
+  } else if (plan?.mode === "replace") {
+    writeNote = " Existing rows will be replaced only after extraction completes.";
+  } else if (plan) {
+    writeNote = " New rows will be added when this extraction run finishes.";
+  } else if (job.import_enabled) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
@@ -230,14 +268,13 @@ export async function publishProgress(jobId: string, final = false) {
     }
     if (!saved) throw new Error("The project is being edited concurrently; draft candidates are saved and importing will retry.");
   }
-  const partial = failed > 0 || pending > 0 || job.progress?.uncheckedPages > 0 || job.progress?.skippedTasks > 0;
   const status = final ? partial ? "partial" : "complete" : "extracting";
   const progress = { ...job.progress, completedTasks: completed, failedTasks: failed, totalTasks: tasks.length,
     reviewOpeningCount:reviewLabels.length,
     openingCount: output.openings.length, hardwareCount: output.hardwareGroups.length,
     handedCount: 0,
-    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length?` ${reviewLabels.length} drawing locations need review before they are added to Openings.`:job.import_enabled ? " Saved to the phase as AI drafts." : " The phase already contained data; review and select candidates below to add them."}` };
-  await updateJob(jobId, { status, analysis: phaseAnalysis, progress });
+    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length ? ` ${reviewLabels.length} drawing locations need review before they are added to Openings.` : ""}${plan ? writeNote : job.import_enabled ? " Saved to the phase as AI drafts." : " Review and select candidates below to add them."}` };
+  await updateJob(jobId, { status, analysis: { ...phaseAnalysis, phaseWrite }, progress });
   const { error: saveError } = await db.from("project_documents").update({ analysis: phaseAnalysis, description: job.description, status: final ? "needs_review" : "indexed" }).eq("id", document.id);
   if (saveError) throw saveError;
   return progress;

@@ -25,3 +25,21 @@
   background: white;
   margin: 6px 0;
 }
+
+.writeChoiceCopy {
+  padding: 16px 26px;
+  line-height: 1.55;
+}
+
+.writeChoiceCopy ul {
+  padding-inline-start: 20px;
+  margin-block-end: 0;
+}
+
+.writeChoiceCopy li + li {
+  margin-block-start: 8px;
+}
+
+.writeChoice footer {
+  flex-wrap: wrap;
+}
