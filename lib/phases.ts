@@ -1,3 +1,4 @@
+import { fulfillmentFields } from "./project-fulfillment";
 import {
   PhaseContent,
   Project,
@@ -51,8 +52,7 @@ export function normalizeProject(project: Project): Project {
     ...project,
     data: {
       ...(selected?.data || emptyPhaseContent()),
-      delivering: data.delivering === true,
-      installing: data.installing === true,
+      ...fulfillmentFields(data),
       closeoutLetter: data.closeoutLetter,
       phases,
       activePhaseId: selected?.id || "",
@@ -121,8 +121,7 @@ export function selectPhase(project: Project, phaseId: string): Project {
     ...project,
     data: {
       ...phase.data,
-      delivering: data.delivering === true,
-      installing: data.installing === true,
+      ...fulfillmentFields(data),
       closeoutLetter: data.closeoutLetter,
       phases: data.phases,
       activePhaseId: phase.id,
@@ -136,8 +135,7 @@ export function persistActivePhase(data: ProjectData): ProjectData {
   if (Array.isArray(data.phases) && data.phases.length === 0)
     return {
       ...emptyPhaseContent(),
-      delivering: data.delivering === true,
-      installing: data.installing === true,
+      ...fulfillmentFields(data),
       closeoutLetter: data.closeoutLetter,
       phases: [],
       activePhaseId: "",
@@ -152,8 +150,7 @@ export function persistActivePhase(data: ProjectData): ProjectData {
     : [{ ...current, data: content }];
   return {
     ...content,
-    delivering: data.delivering === true,
-    installing: data.installing === true,
+    ...fulfillmentFields(data),
     closeoutLetter: data.closeoutLetter,
     phases,
     activePhaseId: current.id,
@@ -221,8 +218,7 @@ export function makeSplit(
     ...project,
     data: {
       ...second.data,
-      delivering: data.delivering === true,
-      installing: data.installing === true,
+      ...fulfillmentFields(data),
     closeoutLetter: data.closeoutLetter,
       phases,
       activePhaseId: second.id,

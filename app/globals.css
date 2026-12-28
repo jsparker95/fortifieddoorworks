@@ -2579,3 +2579,9 @@ th,
 .field-report-employee dt { font-size: .8rem; color: #506175; }
 .field-report-employee dd { margin: 3px 0 0; font-weight: 700; }
 .field-report-employee summary { cursor: pointer; }
+
+.dashboard-detail-panel { margin-block-start: 16px; padding: 18px; }
+.dashboard-detail-panel dl { gap: 32px; }
+.dashboard-detail-panel dd { margin: 4px 0 0; font-size: 1.6rem; font-weight: 700; }
+.dashboard-detail-panel ul { margin-block: 8px; padding-inline-start: 20px; }
+.dashboard-detail-panel li { padding-block: 3px; }

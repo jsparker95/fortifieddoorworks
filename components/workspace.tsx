@@ -48,7 +48,6 @@ import {
   Row,
   Kind,
   stages,
-  statuses,
   newProject,
   ProjectPhase,
   Vendor,
@@ -67,6 +66,10 @@ import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { Editor } from "./editor";
+import { ProjectStatusSettings } from "./project-status-settings";
+import { defaultProjectStatuses, projectStatusLabel, type ProjectStatus } from "@/lib/project-statuses";
+import { fulfillmentFields, fulfillmentModes, isFulfillmentMode, projectFulfillment } from "@/lib/project-fulfillment";
+import { DashboardActivity } from "./dashboard-activity";
 import { InfiniteRecordTable } from "./infinite-record-table";
 import { ProjectFiles } from "./project-files";
 import { ProductionTracker } from "./production-tracker";
@@ -278,8 +281,13 @@ export default function Workspace() {
     [view, setView] = useState("Dashboard"),
     [section, setSection] = useState("Overview"),
     [query, setQuery] = useState(""),
-    [filter, setFilter] = useState("All statuses"),
+    [filter, setFilter] = useState(""),
+    [substatusFilter, setSubstatusFilter] = useState(""),
     [building, setBuilding] = useState("All buildings");
+  const [projectStatuses, setProjectStatuses] = useState(defaultProjectStatuses);
+  const enabledStatuses = projectStatuses.filter((entry) => entry.enabled && !entry.parent_id);
+  const defaultStatus = enabledStatuses.find((entry) => entry.id === "Planning")?.id || enabledStatuses[0]?.id || "";
+  const statusLabel = (project: Project) => projectStatusLabel(project, projectStatuses);
   const activeRef = useRef<Project | null>(null);
   activeRef.current = active;
   const [projectSort, setProjectSort] = useState<{ key: ProjectSortKey; direction: "asc" | "desc" }>({ key: "updated_at", direction: "desc" });
@@ -392,6 +400,7 @@ export default function Workspace() {
         readAll("contractors", "id"),
         readAll("catalogs", "id"),
         readAll("vendors", "name"),
+        readAll("project_statuses", "name"),
       ]);
       for (const r of all) if (r.error) throw r.error;
       setProjects(
@@ -414,6 +423,7 @@ export default function Workspace() {
           a.name.localeCompare(b.name),
         ),
       );
+      setProjectStatuses(all[4].data as ProjectStatus[]);
       setReady(true);
     } catch (e) {
       setError(
@@ -531,9 +541,8 @@ export default function Workspace() {
   );
   const visible = summaries.filter(
     (p) =>
-      (filter === "All statuses"
-        ? p.status !== "Archived"
-        : p.status === filter) &&
+      (filter ? p.status === filter : p.status !== "Archived") &&
+      (!substatusFilter || p.substatus_id === substatusFilter) &&
       (building === "All buildings" || p.building === building) &&
       [
         p.name,
@@ -546,7 +555,11 @@ export default function Workspace() {
         .toLowerCase()
         .includes(query.toLowerCase()),
   ).sort((a, b) =>
-    compareProjects(a, b, projectSort.key, projectSort.direction, contractorNames),
+    compareProjects(
+      projectSort.key === "status" ? { ...a, status: statusLabel(a) } : a,
+      projectSort.key === "status" ? { ...b, status: statusLabel(b) } : b,
+      projectSort.key, projectSort.direction, contractorNames,
+    ),
   );
   function sortProjects(key: ProjectSortColumnKey) {
     setProjectSort((current) => ({ key, direction: current.key === key && current.direction === "asc" ? "desc" : "asc" }));
@@ -987,6 +1000,7 @@ export default function Workspace() {
           scope: draft.scope,
           cuts: draft.cuts,
           status: draft.status,
+          substatus_id: draft.substatus_id ?? null,
           source_id: draft.source_id,
           data: draft.data,
         };
@@ -1093,55 +1107,86 @@ export default function Workspace() {
     { key: "start_date", label: "Start date", type: "date" },
     { key: "pm", label: "Project manager" },
     { key: "jobsite", label: "Jobsite" },
-    { key: "delivering", label: "Are we delivering?", type: "checkbox" },
-    { key: "installing", label: "Are we installing?", type: "checkbox" },
-    { key: "status", label: "Status", options: statuses, required: true },
     { key: "scope", label: "Scope of work", type: "textarea" },
     { key: "cuts", label: "Cuts / notes", type: "textarea" },
   ];
   function projectEditor(p: Project, create = false) {
+    const statusChoices = projectStatuses.filter((entry) => !entry.parent_id && (entry.enabled || (!create && entry.id === p.status)));
+    const substatusChoices = Object.fromEntries(statusChoices.map((parent) => [
+      parent.id,
+      projectStatuses.filter((entry) => entry.parent_id === parent.id &&
+        ((entry.enabled && parent.enabled) || (!create && entry.id === p.substatus_id)))
+        .map((entry) => ({ value: entry.id, label: entry.name + (entry.enabled && parent.enabled ? "" : " (disabled)") })),
+    ]));
+    const fields = [
+      ...projectFields.map((field) => (
+        create && ["contractor_id", "pm"].includes(field.key) ? { ...field, required: true } : field
+      )),
+      { key: "fulfillmentMode", label: "Fulfillment", required: create,
+        choices: fulfillmentModes.map((mode) => ({ value: mode, label: mode })) },
+      { key: "status", label: "Status", required: true,
+        choices: statusChoices.map((entry) => ({ value: entry.id, label: entry.name + (entry.enabled ? "" : " (disabled)") })) },
+      { key: "substatus_id", label: "Substatus", dependsOn: { key: "status", choices: substatusChoices } },
+    ];
+
     setEdit({
       title: create ? "Create project" : "Project details",
       singleColumn: true,
       fields: create
         ? [
-            ...projectFields,
+            ...fields,
             {
               key: "template",
               label: "Copy schedules from (optional)",
               options: projects.map((p) => p.name),
             },
           ]
-        : projectFields,
+        : fields,
       initial: {
         ...p,
         contractor_id:
           contractors.find((c) => c.id === p.contractor_id)?.name || "",
-        delivering: p.data.delivering === true,
-        installing: p.data.installing === true,
+        status: create ? defaultStatus : p.status,
+        fulfillmentMode: projectFulfillment(p.data) || "",
         id: p.id,
       } as unknown as Row,
       save: async (r) => {
         if (operation.current) return;
         const contractor = contractors.find((c) => c.name === r.contractor_id);
-        if (r.contractor_id && !contractor) {
-          setError("Add this contractor in Settings first.");
+        if ((create || r.contractor_id) && !contractor) {
+          setError("Choose a contractor from the directory.");
           return;
         }
-        if (!statuses.includes(str(r.status))) {
-          setError("Choose a listed project status.");
+        if (!str(r.name).trim() || (create && !str(r.pm).trim())) {
+          setError("Enter a project name and project manager.");
           return;
         }
-        const { template, delivering, installing, ...record } = r;
+        if (create && !isFulfillmentMode(r.fulfillmentMode)) {
+          setError("Choose Deliver, Install or Will Call.");
+          return;
+        }
+        const status = str(r.status);
+        const substatus = str(r.substatus_id) || null;
+        if (!statusChoices.some((entry) => entry.id === status) ||
+            (substatus && !substatusChoices[status]?.some((entry) => entry.value === substatus))) {
+          setError("Choose an available status and substatus.");
+          return;
+        }
+        const { template, fulfillmentMode, ...record } = r;
         const next = {
           ...p,
           ...record,
+          name: str(r.name).trim(),
+          pm: str(r.pm).trim(),
+          status,
+          substatus_id: substatus,
           contractor_id: contractor?.id || null,
           start_date: r.start_date || null,
           data: {
             ...p.data,
-            delivering: delivering === true,
-            installing: installing === true,
+            ...(isFulfillmentMode(fulfillmentMode)
+              ? fulfillmentFields({ ...p.data, fulfillmentMode })
+              : {}),
           },
         } as unknown as Project;
         if (create && template) {
@@ -1154,8 +1199,7 @@ export default function Workspace() {
           const fresh = newProject().data;
           next.data = {
             ...templateData,
-            delivering: next.data.delivering,
-            installing: next.data.installing,
+            ...fulfillmentFields(next.data),
             openings: [],
             milestones: {},
             takeoffSelection: {},
@@ -1348,7 +1392,9 @@ export default function Workspace() {
       ...active,
       data: persistActivePhase(active.data),
     });
+    if (!defaultStatus) { setError("Enable a project status before duplicating projects."); return; }
     const { project: copy, phaseIds } = duplicateProject(source);
+    copy.status = defaultStatus;
     const copiedPaths: string[] = [];
     let projectCreated = false;
     operation.current = true;
@@ -2263,6 +2309,7 @@ export default function Workspace() {
                   icon={<Check />}
                 />
               </div>
+              <DashboardActivity projects={projects} statuses={projectStatuses} />
             </>
           )}
           {!active && view === "Projects" && (
@@ -2291,15 +2338,18 @@ export default function Workspace() {
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </div>
-                  <select
-                    aria-label="Filter project status"
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                  >
-                    {["All statuses", ...statuses].map((v) => (
-                      <option key={v}>{v}</option>
-                    ))}
+                  <select aria-label="Filter project status" value={filter} onChange={(event) => {
+                    setFilter(event.target.value); setSubstatusFilter("");
+                  }}>
+                    <option value="">All statuses</option>
+                    {enabledStatuses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
                   </select>
+                  {!!filter && projectStatuses.some((entry) => entry.enabled && entry.parent_id === filter) &&
+                    <select aria-label="Filter project substatus" value={substatusFilter} onChange={(event) => setSubstatusFilter(event.target.value)}>
+                      <option value="">All substatuses</option>
+                      {projectStatuses.filter((entry) => entry.enabled && entry.parent_id === filter)
+                        .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                    </select>}
                   <select
                     aria-label="Filter building"
                     value={building}
@@ -2344,7 +2394,7 @@ export default function Workspace() {
                           p.status.toLowerCase().replaceAll(" ", "-")
                         }
                       >
-                        {p.status}
+                        {statusLabel(p)}
                       </span>
                       <div className="opening-count">
                         <strong>{p.computed.frames.length}</strong>
@@ -2462,12 +2512,12 @@ export default function Workspace() {
                     Shared options for door schedules, frames, and hardware.
                   </p>
                 </div>
-                <button
+                {cat !== "Project statuses" && <button
                   className="button"
                   onClick={() => settingsEditor("catalogs")}
                 >
                   <Plus size={18} /> Add option
-                </button>
+                </button>}
               </div>
               <div className="settings-layout">
                 <nav className="settings-nav">
@@ -2482,12 +2532,19 @@ export default function Workspace() {
                     >
                       {c}
                       <span>
-                        {catalogs.filter((x) => x.category === c).length}
+                        {c === "Project statuses" ? projectStatuses.length : catalogs.filter((x) => x.category === c).length}
                       </span>
                     </button>
                   ))}
                 </nav>
-                <section className="panel">
+                {cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
+                  writable={demo || role === "manager" || role === "global_admin"}
+                  onChange={(entry) => {
+                    setProjectStatuses((rows) => [...rows.filter((row) => row.id !== entry.id), entry]
+                      .sort((a, b) => a.name.localeCompare(b.name)));
+                    if (!entry.enabled && entry.id === filter) { setFilter(""); setSubstatusFilter(""); }
+                    if (!entry.enabled && entry.id === substatusFilter) setSubstatusFilter("");
+                  }} /> : <section className="panel">
                   <div className="panel-heading">
                     <div>
                       <h2>{cat}</h2>
@@ -2568,7 +2625,7 @@ export default function Workspace() {
                       </tbody>
                     </table>
                   </div>
-                </section>
+                </section>}
               </div>
             </>
           )}
@@ -2578,7 +2635,7 @@ export default function Workspace() {
                 <div>
                   <div className="phase-title">
                     <h1>{active.name}</h1>
-                    <span className="badge">{active.status}</span>
+                    <span className="badge">{statusLabel(active)}</span>
                   </div>
                 </div>
                 <div className="actions">
@@ -2604,8 +2661,7 @@ export default function Workspace() {
                     <div><small>Contractor</small><strong>{contractors.find((item) => item.id === active.contractor_id)?.name || "Not assigned"}</strong></div>
                     <div><small>Project manager</small><strong>{active.pm || "Not assigned"}</strong></div>
                     <div><small>Start date</small><strong>{active.start_date || "Not scheduled"}</strong></div>
-                    <div><small>Delivering</small><strong>{active.data.delivering ? "Yes" : "No"}</strong></div>
-                    <div><small>Installing</small><strong>{active.data.installing ? "Yes" : "No"}</strong></div>
+                    <div><small>Fulfillment</small><strong>{projectFulfillment(active.data) || "Needs selection"}</strong></div>
                     <div className="project-detail-wide"><small>Jobsite</small><strong>{active.jobsite || "No jobsite entered"}</strong></div>
                     {active.scope && <div className="project-detail-wide"><small>Scope of work</small><strong className="project-scope-text">{active.scope}</strong></div>}
                   </div>
@@ -2704,7 +2760,7 @@ export default function Workspace() {
                     </select>
                   </h1>
                   <p>
-                    <span className="badge">{active.status}</span>{" "}
+                    <span className="badge">{statusLabel(active)}</span>{" "}
                     <span>{active.jobsite || "Jobsite not entered"}</span>
                   </p>
                 </div>
