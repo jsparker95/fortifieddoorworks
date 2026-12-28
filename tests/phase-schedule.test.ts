@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layoutScheduleWeek, scheduleTimeForDate, validScheduleEvent, type PhaseScheduleEvent } from "../lib/phase-schedule";
+import { layoutScheduleWeek, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent } from "../lib/phase-schedule";
 
 const existing: PhaseScheduleEvent = {
   id: "delivery",
@@ -9,6 +9,29 @@ const existing: PhaseScheduleEvent = {
   time: "16:00",
   notes: "",
 };
+
+test("moving a legacy card keeps its time, notes, and ID", () => {
+  const entry = { ...existing, notes: "Confirm the site contact" };
+  assert.deepEqual(shiftScheduleEvent(entry, "2027-01-31", "2027-02-02"), {
+    ...entry,
+    date: "2027-02-02",
+    endDate: undefined,
+  });
+});
+
+test("dragging a later day of a bar shifts the entire event by the same number of days", () => {
+  const entry = { ...existing, date: "2027-03-10", endDate: "2027-03-12", endTime: "09:30" };
+  assert.deepEqual(shiftScheduleEvent(entry, "2027-03-12", "2027-03-15"), {
+    ...entry,
+    date: "2027-03-13",
+    endDate: "2027-03-15",
+  });
+  assert.deepEqual(shiftScheduleEvent(entry, "2027-03-12", "2027-02-28"), {
+    ...entry,
+    date: "2027-02-26",
+    endDate: "2027-02-28",
+  });
+});
 
 test("existing date-only and timed entries stay valid and occupy a single day", () => {
   assert.equal(validScheduleEvent(existing), true);
