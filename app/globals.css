@@ -958,8 +958,8 @@ progress::-moz-progress-bar {
 .phase-actions-trigger.icon-button { width: 44px; height: 44px; padding: 0; }
 .phase-actions-panel {
   position: absolute;
-  inset-block-start: calc(100% + 4px);
-  inset-inline-end: 0;
+  inset-block-start: 0;
+  inset-inline-end: calc(100% + 4px);
   z-index: 5;
   width: max-content;
   min-width: 154px;
