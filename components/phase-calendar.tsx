@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { scheduleCoversDate, scheduledActivities, scheduleTimeForDate, validScheduleEvent, type PhaseScheduleEvent, type ScheduledActivity } from "@/lib/phase-schedule";
+import { layoutScheduleWeek, scheduledActivities, scheduleTimeForDate, validScheduleEvent, type PhaseScheduleEvent, type ScheduledActivity } from "@/lib/phase-schedule";
 import type { Project } from "@/lib/types";
 
 type CalendarEntry = PhaseScheduleEvent & { projectId: string; phaseId: string; projectName: string; phaseName: string };
@@ -38,6 +38,8 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   const last = new Date(month.getFullYear(), month.getMonth() + 1, 0);
   const firstDay = dateKey(first);
   const lastDay = dateKey(last);
+  const firstWeekOffset = first.getDay();
+  const weekCount = Math.ceil((firstWeekOffset + last.getDate()) / 7);
   const monthEntries = candidates.flatMap(({ events, ...context }) => events
     .filter((event) => event.date <= lastDay && (event.endDate ?? event.date) >= firstDay)
     .map((event) => ({ ...event, ...context })));
@@ -118,22 +120,54 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
     </dialog>}
     <div className="table-scroll">
       <div className="phase-calendar-grid" aria-label="Calendar month">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <strong className="calendar-weekday" key={label}>{label}</strong>)}
-        {Array.from({ length: first.getDay() }, (_, i) => <div aria-hidden="true" key={`blank-${i}`} />)}
-        {Array.from({ length: last.getDate() }, (_, i) => {
-          const day = dateKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
-          const entries = monthEntries.filter((event) => scheduleCoversDate(event, day))
-            .map((event) => ({ event, time: scheduleTimeForDate(event, day) }))
-            .sort(({ event: a }, { event: b }) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
-          return <div className="calendar-day" key={day}>
-            {editable && candidates.length ? <button type="button" className="icon-button" aria-label={`Schedule work on ${day}`} onClick={() => add(day)}>{i + 1}</button> : <span>{i + 1}</span>}
-            {entries.map(({ event, time }) => (
-              <button type="button" className="calendar-event" key={event.id} disabled={!editable} title={event.notes}
+        <div className="calendar-weekdays">
+          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <strong className="calendar-weekday" key={label}>{label}</strong>)}
+        </div>
+        {Array.from({ length: weekCount }, (_, week) => {
+          const days = Array.from({ length: 7 }, (_, column) => {
+            const number = week * 7 + column + 1 - firstWeekOffset;
+            return number < 1 || number > last.getDate() ? null : dateKey(new Date(month.getFullYear(), month.getMonth(), number));
+          });
+          const { entries, laneCount } = layoutScheduleWeek(monthEntries, days);
+          return <div className="calendar-week" key={week}
+            style={{ gridTemplateRows: `42px ${laneCount ? `repeat(${laneCount}, max-content) ` : ""}minmax(4px, 1fr)` }}>
+            {days.map((day, column) => <div className="calendar-day" key={column} aria-hidden={!day || undefined}
+              style={{ gridColumn: column + 1 }}>
+              {day && (editable && candidates.length
+                ? <button type="button" className="icon-button" aria-label={`Schedule work on ${day}`} onClick={() => add(day)}>{Number(day.slice(-2))}</button>
+                : <span>{Number(day.slice(-2))}</span>)}
+            </div>)}
+            {entries.map(({ event, start, end, lane, multiDay, continuesBefore, continuesAfter }) => {
+              const firstColumn = Math.floor(start);
+              const afterLastColumn = Math.ceil(end);
+              const columns = afterLastColumn - firstColumn;
+              const time = scheduleTimeForDate(event, days[firstColumn] ?? event.date);
+              const activity = time ? `${event.activity} · ${time}` : event.activity;
+              const context = !phaseId ? `${event.projectName} · ${event.phaseName}` : event.notes;
+              const range = multiDay
+                ? `${event.date} ${event.time}`.trim() + " to " + `${event.endDate} ${event.endTime || ""}`.trim()
+                : "";
+              const label = [multiDay ? event.activity : activity, context, range].filter(Boolean).join(" · ");
+              return <button type="button" className={multiDay ? "calendar-event calendar-event-span" : "calendar-event"}
+                key={`${event.projectId}/${event.phaseId}/${event.id}`} disabled={!editable} aria-label={label}
+                title={[label, !phaseId ? event.notes : ""].filter(Boolean).join("\n")}
+                style={{
+                  gridColumn: `${firstColumn + 1} / ${afterLastColumn + 1}`,
+                  gridRow: lane + 2,
+                  ...(multiDay && {
+                    marginInlineStart: `${(start - firstColumn) / columns * 100}%`,
+                    marginInlineEnd: `${(afterLastColumn - end) / columns * 100}%`,
+                    borderStartStartRadius: continuesBefore ? 0 : undefined,
+                    borderEndStartRadius: continuesBefore ? 0 : undefined,
+                    borderStartEndRadius: continuesAfter ? 0 : undefined,
+                    borderEndEndRadius: continuesAfter ? 0 : undefined,
+                  }),
+                }}
                 onClick={() => { setSelection(event); setError(""); }}>
-                <strong>{event.activity}{time ? ` · ${time}` : ""}</strong>
-                {!phaseId && <span>{event.projectName} · {event.phaseName}</span>}
-                {phaseId && event.notes && <span>{event.notes}</span>}
-              </button>))}
+                <strong>{activity}</strong>
+                {context && <span>{context}</span>}
+              </button>;
+            })}
           </div>;
         })}
       </div>
