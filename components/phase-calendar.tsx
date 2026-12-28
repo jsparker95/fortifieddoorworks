@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { layoutScheduleWeek, resizeScheduleEvent, scheduledActivities, scheduleLastDay, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent, type ScheduleEdge, type ScheduledActivity } from "@/lib/phase-schedule";
+import { layoutScheduleWeek, resizeScheduleEvent, scheduledActivities, scheduleDayFraction, scheduleLastDay, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent, type ScheduleEdge, type ScheduledActivity } from "@/lib/phase-schedule";
 import type { Project } from "@/lib/types";
 
 type CalendarEntry = PhaseScheduleEvent & { projectId: string; phaseId: string; projectName: string; phaseName: string };
 type DragMode = "move" | ScheduleEdge;
 type CalendarDrag = { entry: CalendarEntry; pointerId: number; x: number; y: number; mode: DragMode; moved: boolean };
 type DropTarget = { day: string; entry: CalendarEntry; guide?: { position: number; time: string } };
+const entryKey = (entry: CalendarEntry) => `${entry.projectId}/${entry.phaseId}/${entry.id}`;
 const dateKey = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()]
   .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, "0")).join("-");
 
@@ -24,12 +25,10 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [dragPreview, setDragPreview] = useState<{ mode: DragMode; target: DropTarget | null } | null>(null);
-  const [savedDrag, setSavedDrag] = useState<DragMode | null>(null);
   const grid = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const drag = useRef<CalendarDrag | null>(null);
   const suppressClick = useRef(false);
-  const returnDay = useRef<string | null>(null);
   const dialogTitleId = useId();
   const editorOpen = selection !== null;
   useEffect(() => {
@@ -65,13 +64,8 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   function closeEditor() {
     dialog.current?.close();
     setSelection(null);
-    setSavedDrag(null);
-    if (returnDay.current) {
-      grid.current?.querySelector<HTMLButtonElement>(`[data-calendar-date="${returnDay.current}"] button`)?.focus({ preventScroll: true });
-      returnDay.current = null;
-    }
   }
-  async function save(entry: CalendarEntry, { remove = false, afterDrop }: { remove?: boolean; afterDrop?: DragMode } = {}) {
+  async function save(entry: CalendarEntry, remove: boolean) {
     if (!editable || working) return;
     if (!remove && !validScheduleEvent(entry)) {
       setError("Enter a valid date and time range. The end must be on or after the start.");
@@ -83,8 +77,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
     try {
       await onChange(entry.projectId, entry.phaseId, { id: id || crypto.randomUUID(), activity, date, time, endDate, endTime, notes: notes.trim() }, remove);
       if (!remove && (date > lastDay || endDate < firstDay)) setMonth(new Date(`${date}T12:00:00`));
-      if (afterDrop) setSavedDrag(afterDrop);
-      else closeEditor();
+      closeEditor();
     } catch (failure) { setError((failure as { message?: string }).message || "Could not save this schedule change."); }
     finally { setWorking(false); }
   }
@@ -102,8 +95,10 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
     const position = (event.clientX - bounds.left) / bounds.width;
     const resized = resizeScheduleEvent(entry, mode, day, position);
     if (!resized) return null;
-    const time = (mode === "start" ? resized.time : resized.endTime) ?? "";
-    return { day, entry: resized, guide: { position, time } };
+    const isStart = mode === "start";
+    const time = isStart ? resized.time : resized.endTime ?? "";
+    const resizeDay = isStart ? resized.date : resized.endDate;
+    return { day, entry: resized, guide: { position: resizeDay === day ? scheduleDayFraction(time) : 1, time } };
   }
   function beginDrag(event: PointerEvent<HTMLButtonElement>, entry: CalendarEntry) {
     if (!event.isPrimary || event.button !== 0 || !editable || working || drag.current) return;
@@ -135,13 +130,12 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
     if (!current.moved || !editable || working) return;
     const target = getDrop(event, current);
     if (!target) return;
-    const { entry, day } = target;
+    const { entry } = target;
     const original = current.entry;
     if (entry.date === original.date && entry.time === original.time &&
       (entry.endDate ?? entry.date) === (original.endDate ?? original.date) && entry.endTime === original.endTime) return;
-    returnDay.current = day;
+    setError("");
     setSelection(entry);
-    void save(entry, { afterDrop: current.mode });
   }
   function cancelDrag(event: PointerEvent) {
     if (drag.current?.pointerId === event.pointerId) clearDrag();
@@ -162,7 +156,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
       }}>
       <form onSubmit={(event) => {
         event.preventDefault();
-        void save(selection, { remove: (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove" });
+        void save(selection, (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "remove");
       }}>
         <header><h2 id={dialogTitleId}>{selection.id ? "Edit scheduled work" : "Schedule work"}</h2></header>
         <div className="form-grid">
@@ -187,9 +181,6 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
           <label>End time<input type="time" value={selection.endTime ?? ""} disabled={working} onChange={(event) => setSelection({ ...selection, endTime: event.target.value })} /></label>
           <label className="wide"><span>Notes</span><textarea maxLength={500} rows={3} value={selection.notes} disabled={working} onChange={(event) => setSelection({ ...selection, notes: event.target.value })} /></label>
         </div>
-        {savedDrag && <p className="calendar-move-status" role="status">
-          {savedDrag === "move" ? "Date change saved." : savedDrag === "start" ? "Start date and time saved." : "End date and time saved."}
-        </p>}
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
           <button type="button" className="button secondary" disabled={working} onClick={closeEditor}>Cancel</button>
@@ -213,6 +204,9 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
             return number < 1 || number > last.getDate() ? null : dateKey(new Date(month.getFullYear(), month.getMonth(), number));
           });
           const { entries, laneCount } = layoutScheduleWeek(monthEntries, days);
+          const preview = highlighted && layoutScheduleWeek([highlighted], days, {
+            showTimeBounds: Boolean(highlighted.endTime || dragPreview?.target?.guide),
+          }).entries[0];
           return <div className="calendar-week" key={week}
             style={{ gridTemplateRows: `42px ${laneCount ? `repeat(${laneCount}, max-content) ` : ""}minmax(4px, 1fr)` }}>
             {days.map((day, column) => {
@@ -230,6 +224,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
               </div>;
             })}
             {entries.map(({ event, start, end, lane, multiDay, continuesBefore, continuesAfter }) => {
+              const key = entryKey(event);
               const firstColumn = Math.floor(start);
               const afterLastColumn = Math.ceil(end);
               const columns = afterLastColumn - firstColumn;
@@ -241,7 +236,8 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
                 : "";
               const label = [multiDay ? event.activity : activity, context, range].filter(Boolean).join(" · ");
               return <button type="button" className={multiDay ? "calendar-event calendar-event-span" : "calendar-event"}
-                key={`${event.projectId}/${event.phaseId}/${event.id}`} data-activity={event.activity} disabled={!editable} aria-label={label}
+                key={key} data-activity={event.activity} disabled={!editable} aria-label={label}
+                data-drag-source={highlighted && key === entryKey(highlighted) || undefined}
                 title={[label, !phaseId ? event.notes : ""].filter(Boolean).join("\n")}
                 style={{
                   gridColumn: `${firstColumn + 1} / ${afterLastColumn + 1}`,
@@ -267,6 +263,19 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
                 {editable && !continuesAfter && <span className="calendar-resize-handle" data-resize-edge="end" aria-hidden="true" title="Drag to change the end date and time" />}
               </button>;
             })}
+            {preview && <div className="calendar-event calendar-drag-preview" data-activity={preview.event.activity}
+              data-continues-before={preview.continuesBefore || undefined} data-continues-after={preview.continuesAfter || undefined}
+              aria-hidden="true"
+              style={{
+                insetInlineStart: `${preview.start / 7 * 100}%`,
+                insetInlineEnd: `${(7 - preview.end) / 7 * 100}%`,
+                marginInline: preview.timeBounded ? 0 : 5,
+              }}>
+              <strong>{preview.event.activity}
+                {preview.event.time && ` · ${preview.event.time}`}
+                {preview.event.endTime && (preview.event.time ? `–${preview.event.endTime}` : ` · until ${preview.event.endTime}`)}
+              </strong>
+            </div>}
           </div>;
         })}
       </div>
