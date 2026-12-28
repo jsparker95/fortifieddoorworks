@@ -122,7 +122,7 @@ export async function planExtraction(jobId: string) {
   await updateJob(jobId, { status: "extracting", description, analysis,
     progress: { ...job.progress, uncheckedPages, preparingPages: selected.length, preparedPages: 0,
       message: `Schedule search complete. Preparing ${selected.length} relevant pages for extraction…` } });
-  const { error: saveError } = await db.from("project_documents").update({ description, analysis, status: "indexed", phase_id: job.phase_id }).eq("id", document.id);
+  const { error: saveError } = await db.from("project_documents").update({ description, analysis, status: "indexed" }).eq("id", document.id);
   if (saveError) throw saveError;
   console.info("[document-prepare] planned", { jobId, pages: selected.length, uncheckedPages });
   return partitionPreparationInputs(inputs.map((path, i) => ({ path, kinds: selected[i].kinds })));

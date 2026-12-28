@@ -13,21 +13,22 @@ export function HardwareComponentBrand({ component, brands, demo, onChange }: Pr
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const statusId = useId();
+  const required = component.category !== "Door materials";
   async function save(brandId: string) {
-    if (!brands.some((brand) => brand.id === brandId)) return;
+    if ((!brandId && required) || (brandId && !brands.some((brand) => brand.id === brandId))) return;
     setBusy(true); setError("");
     try {
       if (!demo) {
-        const result = await supabase.from("catalogs").update({ brand_id: brandId }).eq("id", component.id).select("brand_id").single();
+        const result = await supabase.from("catalogs").update({ brand_id: brandId || null }).eq("id", component.id).select("brand_id").single();
         if (result.error) throw result.error;
       }
-      onChange({ id: component.id, brand_id: brandId });
+      onChange({ id: component.id, brand_id: brandId || null });
     } catch (cause) { setError(`Brand not saved: ${message(cause)}`); }
     finally { setBusy(false); }
   }
   return <div className="hardware-brand-cell">
-    <select aria-label={`Brand for ${component.value}`} aria-required="true" aria-describedby={statusId} aria-invalid={Boolean(error)} value={component.brand_id || ""} disabled={busy || !brands.length} onChange={(event) => void save(event.target.value)}>
-      <option value="" disabled>{brands.length ? "Brand required" : `Add a brand in ${catalogBrandCategory(component.category)} first`}</option>
+    <select aria-label={`Brand for ${component.value}`} aria-required={required} aria-describedby={statusId} aria-invalid={Boolean(error)} value={component.brand_id || ""} disabled={busy || !brands.length} onChange={(event) => void save(event.target.value)}>
+      <option value="" disabled={required}>{!required ? "Any brand" : brands.length ? "Brand required" : `Add a brand in ${catalogBrandCategory(component.category)} first`}</option>
       {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.value}</option>)}
     </select>
     <span id={statusId} className={error ? "setting-save-error" : "setting-save-status"} role={error ? "alert" : "status"}>{error || (busy ? "Saving…" : "")}</span>

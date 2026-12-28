@@ -12,7 +12,7 @@ export function productionLabels(
   selected?: string[],
 ): ProductionLabel[] {
   const derived = derive(data);
-  const items = kind === "Frames" ? derived.frames : derived.doors;
+  const items = kind === "Doors" ? derived.doors : derived.frames;
   const visible = items.filter((item) => !selected || selected.includes(item.id));
   return visible.map((item) => {
     if (kind === "Frames") {

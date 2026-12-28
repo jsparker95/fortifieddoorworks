@@ -2,7 +2,7 @@ export const documentCategories = ["Hardware components", "Door cutsheets", "Fra
 export const hasCatalogDocuments = (category: string) => documentCategories.includes(category);
 export function catalogBrandCategory(category: string): string | null {
   if (category === "Hardware components") return "Hardware brands";
-  if (category === "Door cutsheets") return "Door brands";
+  if (category === "Door cutsheets" || category === "Door materials") return "Door brands";
   if (category === "Frame cutsheets") return "Frame brands";
   return null;
 }

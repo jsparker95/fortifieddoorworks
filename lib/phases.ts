@@ -16,6 +16,7 @@ const contentFrom = (data: Partial<ProjectData>): PhaseContent => ({
   milestones: data.milestones || {},
   references: Array.isArray(data.references) ? data.references : [],
   links: Array.isArray(data.links) ? data.links : [],
+  installerPlanPages: data.installerPlanPages,
   takeoffSelection: data.takeoffSelection || {},
   installRates: data.installRates || {},
   anchorMilestones: data.anchorMilestones || {},
