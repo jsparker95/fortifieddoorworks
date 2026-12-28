@@ -261,7 +261,8 @@ export async function finishPreparation(jobId: string, vectorWarnings: string[],
     await addTasks(jobId,hardwareContinuationTasks(tasks));
     tasks=(await listExtractionTasks(db,jobId)).filter(task=>!task.result?.supersededBy&&taskMatchesFindings(task,job.analysis?.relevantPages));
   }
-  tasks.sort((a, b) => Number(a.kind === "plan") - Number(b.kind === "plan"));
+  const order = ["walls", "types", "hardware", "doors", "plan"];
+  tasks.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   const pending = tasks.filter(task => task.status !== "complete" && (!schedulesOnly || task.kind !== "plan"));
   const ids = taskIdsWithinBudget(tasks.filter(task => !schedulesOnly || task.kind !== "plan"), new Map(pending.map(task => [task.task_key, task.id])), paidLimit);
   const selectedIds = new Set(ids);
@@ -270,5 +271,5 @@ export async function finishPreparation(jobId: string, vectorWarnings: string[],
     uncertainties: [...vectorWarnings, ...(pending.length > ids.length ? [`${pending.length - ids.length} paid extraction sections remain at the per-run model-call limit.`] : [])] },
     progress: { ...job.progress, totalTasks: tasks.length, completedTasks: tasks.filter(task => task.status === "complete").length, skippedTasks: preparationFailures,
       message: `Preparation complete. Processing ${ids.length} sections; native vector sections do not use AI credits.` } });
-  return { ids, paidTasks };
+  return { batches: order.map((kind) => tasks.filter((task) => task.kind === kind && selectedIds.has(task.id)).map((task) => task.id)), paidTasks };
 }

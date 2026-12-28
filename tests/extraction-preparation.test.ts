@@ -91,7 +91,7 @@ test('actual workflow saves schedules before plans and continues past a failed p
    finishPreparation:async(_job:string,notes:string[],budget:number,schedulesOnly:boolean,failures:number)=>{
     budgets.push(budget); warnings.push([...notes]);
     if(!schedulesOnly)assert.equal(failures,1);
-    return schedulesOnly?{ids:['schedule-door','schedule-types'],paidTasks:2}:{ids:['plan71-free'],paidTasks:0};
+    return schedulesOnly?{batches:[['schedule-types'],['schedule-door']],paidTasks:2}:{batches:[['plan71-free']],paidTasks:0};
    },
   },
   '@/lib/drawing-takeoff/job-extract':{extractTask:async(id:string)=>{events.push(`extract:${id}`);return {}; }},

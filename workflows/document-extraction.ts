@@ -74,8 +74,8 @@ export async function documentExtraction(jobId: string, resume = false) {
       }
       const prepared = await finishPreparationStep(jobId, warnings, paidRemaining, mode === "schedules", preparationFailures);
       paidRemaining -= prepared.paidTasks;
-      for (let i = 0; i < prepared.ids.length; i += 2) {
-        const results = await Promise.allSettled(prepared.ids.slice(i, i + 2).map(id => extractWithBackoff(id)));
+      for (const batch of prepared.batches) for (let i = 0; i < batch.length; i += 2) {
+        const results = await Promise.allSettled(batch.slice(i, i + 2).map(id => extractWithBackoff(id)));
         await publishStep(jobId, false);
         const blocked = results.flatMap(result => result.status === "fulfilled" && result.value.blockedReason ? [result.value.blockedReason] : [])[0];
         if (blocked) { await pauseStep(jobId, blocked); return; }
