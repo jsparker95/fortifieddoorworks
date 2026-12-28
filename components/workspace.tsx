@@ -12,6 +12,7 @@ import {
   Truck,
   LayoutGrid,
   LayoutDashboard,
+  Clock3,
   DoorOpen,
   Package,
   Building2,
@@ -65,6 +66,9 @@ import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { Editor } from "./editor";
+import { fulfillmentProgress, fulfillmentApplies, fulfillmentItemForStage, phaseInvoiceState, visibleFulfillmentStages } from "@/lib/fulfillment-progress";
+import { PhaseCalendar } from "./phase-calendar";
+import { validScheduleEvent, type PhaseScheduleEvent } from "@/lib/phase-schedule";
 import { ExtractionPromptSettings } from "./extraction-prompt-settings";
 import { ProjectStatusSettings } from "./project-status-settings";
 import { defaultProjectStatuses, projectStatusLabel, type ProjectStatus } from "@/lib/project-statuses";
@@ -103,6 +107,7 @@ const sections = [
   "Doors",
   "Takeoff",
   "Production",
+  "Schedule",
   "Documents",
   "Label printing",
 ];
@@ -494,6 +499,17 @@ export default function Workspace() {
     () => (active ? derive(active.data) : null),
     [active],
   );
+  const fulfillmentMode = active ? projectFulfillment(active.data) : undefined;
+  const productionStages = fulfillmentMode ? visibleFulfillmentStages(fulfillmentMode) : [...stages];
+  const billing = active ? phaseInvoiceState(active.data, fulfillmentMode) : "Pending fulfillment";
+  const billingReady = useMemo(() => projects.filter((project) => project.status !== "Archived").flatMap((project) => (project.data.phases || [])
+    .filter((phase) => phaseInvoiceState(phase.data, projectFulfillment(project.data)) === "Ready to invoice")
+    .map((phase) => ({ project, phase }))), [projects]);
+  const modeProgress = active && fulfillmentMode ? fulfillmentProgress([activePhase(active.data)], fulfillmentMode) : [];
+  const milestoneTotal = modeProgress.reduce((sum, row) => sum + row.total, 0);
+  const productionProgress = fulfillmentMode
+    ? (milestoneTotal ? Math.round(100 * modeProgress.reduce((sum, row) => sum + row.count, 0) / milestoneTotal) : 0)
+    : (derived?.progress || 0);
   const frameViewById = new Map(derived?.frames.map((frame) => [frame.id, frame]));
   const reviewCounts = useMemo(() => active ? phaseReviewCounts(active.data) : null, [active]);
   const summaries = useMemo(
@@ -782,6 +798,7 @@ export default function Workspace() {
     }
     if (pathname === "/") setView("Dashboard");
     if (pathname === "/projects") setView("Projects");
+    if (pathname === "/calendar") setView("Calendar");
     if (pathname === "/settings") setView("Settings");
     if (pathname === "/access") { setView("Access"); setActive(null); }
     if (pathname === "/vendors") setView("Vendors");
@@ -1389,6 +1406,21 @@ export default function Workspace() {
       setBusy(false);
       operation.current = false;
     }
+  }
+  async function saveScheduleEvent(projectId: string, phaseId: string, event: PhaseScheduleEvent, remove = false) {
+    if (!validScheduleEvent(event) || !(demo || role === "global_admin" || role === "manager")) throw new Error("You cannot edit this schedule.");
+    const current = activeRef.current?.id === projectId ? activeRef.current : projects.find((project) => project.id === projectId);
+    if (!current) throw new Error("The project no longer exists.");
+    const data = persistActivePhase(current.data);
+    const phase = data.phases?.find((item) => item.id === phaseId);
+    if (!phase) throw new Error("The phase no longer exists.");
+    const scheduledWork = (phase.data.scheduledWork || []).filter((item) => item.id !== event.id);
+    if (!remove) scheduledWork.push(event);
+    const next = { ...current, data: { ...data, ...(phaseId === data.activePhaseId ? { scheduledWork } : {}),
+      phases: data.phases?.map((item) => item.id === phaseId ? { ...item, data: { ...item.data, scheduledWork } } : item) } };
+    if (operation.current) throw new Error("Wait for the current save to finish.");
+    if (activeRef.current?.id === projectId) { activeRef.current = next; update(next); }
+    if (!await saveProject(next)) throw new Error("Resolve the save error and try again.");
   }
   async function duplicate() {
     if (!active || operation.current) return;
@@ -2071,6 +2103,9 @@ export default function Workspace() {
         >
           <LayoutDashboard size={19} /> Dashboard
         </button>
+        <button className={"nav " + (view === "Calendar" ? "selected" : "")} onClick={() => navigate("Calendar")}>
+          <Clock3 size={19} /> Calendar
+        </button>
         <button
           className={"nav " + (view === "Projects" ? "selected" : "")}
           onClick={() => navigate("Projects")}
@@ -2337,8 +2372,15 @@ export default function Workspace() {
                 />
               </div>
               <DashboardActivity projects={projects} statuses={projectStatuses} />
+              <section className="panel dashboard-detail-panel">
+                <div className="panel-heading"><h2>Ready to invoice</h2></div>
+                {billingReady.length ? <ul>{billingReady.map(({ project, phase }) => <li key={phase.id}>
+                  <a href={`/projects/${project.id}/phases/${phase.id}`}>{project.name} · {phase.name}</a>
+                </li>)}</ul> : <p>No phases are ready to invoice.</p>}
+              </section>
             </>
           )}
+          {!active && view === "Calendar" && <PhaseCalendar projects={projects} editable={demo || role === "manager" || role === "global_admin"} onChange={saveScheduleEvent} />}
           {!active && view === "Projects" && (
             <>
               <div className="page-heading">
@@ -2688,7 +2730,13 @@ export default function Workspace() {
                     <div><small>Contractor</small><strong>{contractors.find((item) => item.id === active.contractor_id)?.name || "Not assigned"}</strong></div>
                     <div><small>Project manager</small><strong>{active.pm || "Not assigned"}</strong></div>
                     <div><small>Start date</small><strong>{active.start_date || "Not scheduled"}</strong></div>
-                    <div><small>Fulfillment</small><strong>{projectFulfillment(active.data) || "Needs selection"}</strong></div>
+                    <div><small>Fulfillment</small><strong>{fulfillmentMode || "Needs selection"}</strong></div>
+                    <div><small>Billing</small><strong>{(() => {
+                      const phases = active.data.phases || [];
+                      const states = phases.map((phase) => phaseInvoiceState(phase.data, fulfillmentMode));
+                      if (!states.length || states.some((state) => state === "Pending fulfillment")) return "Pending fulfillment";
+                      return states.every((state) => state === "Invoiced") ? "Invoiced" : "Ready to invoice";
+                    })()}</strong></div>
                     <div className="project-detail-wide"><small>Jobsite</small><strong>{active.jobsite || "No jobsite entered"}</strong></div>
                     {active.scope && <div className="project-detail-wide"><small>Scope of work</small><strong className="project-scope-text">{active.scope}</strong></div>}
                   </div>
@@ -2748,6 +2796,7 @@ export default function Workspace() {
                 className="project-snapshot-panel"
                 title="Project Snapshot"
                 phases={active.data.phases || [activePhase(active.data)]}
+                mode={fulfillmentMode}
                 delivering={active.data.delivering === true}
                 installing={active.data.installing === true}
               />
@@ -2831,8 +2880,17 @@ export default function Workspace() {
                     ...active, data: { ...active.data, installerPlanPages: active.data.installerPlanPages?.filter((item) =>
                       item.documentId !== page.documentId || item.page !== page.page) },
                   }) : undefined} />}
+              {section === "Schedule" && <PhaseCalendar projects={[active]} projectId={active.id} phaseId={activePhase(active.data).id}
+                editable={demo || role === "manager" || role === "global_admin"} onChange={saveScheduleEvent} />}
               {section === "Overview" && (
                 <>
+                  <section className="panel dashboard-detail-panel">
+                    <div className="panel-heading"><h2>Billing</h2><strong>{billing}</strong></div>
+                    {(demo || role === "global_admin" || role === "manager") && billing !== "Pending fulfillment" &&
+                      <button type="button" className="button secondary" disabled={busy} onClick={() => updateData({
+                        ...active.data, invoicedAt: billing === "Invoiced" ? undefined : new Date().toISOString(),
+                      })}>{billing === "Invoiced" ? "Reopen billing" : "Mark invoiced"}</button>}
+                  </section>
                   <div className="metrics">
                     <Metric
                       label="Active openings"
@@ -2849,7 +2907,7 @@ export default function Workspace() {
                     />
                     <Metric
                       label="Production progress"
-                      value={derived.progress + "%"}
+                      value={productionProgress + "%"}
                       icon={<Check />}
                     />
                     <Metric
@@ -2909,7 +2967,8 @@ export default function Workspace() {
                     <ProductionSnapshot
                       title="Phase Snapshot"
                       phases={[activePhase(active.data)]}
-                      delivering={active.data.delivering === true}
+                      mode={fulfillmentMode}
+                delivering={active.data.delivering === true}
                       installing={active.data.installing === true}
                     />
                   </div>
@@ -3217,14 +3276,14 @@ export default function Workspace() {
                         onChange={(e) => setTableQuery(e.target.value)}
                       />
                     </div>
-                    <span className="label">{derived.progress}% complete</span>
+                    <span className="label">{productionProgress}% complete</span>
                   </div>
                   <div className="table-scroll production">
                     <table>
                       <thead>
                         <tr>
                           <th>Opening</th>
-                          {stages.map((s) => (
+                          {productionStages.map((s) => (
                             <th key={s}>{s}</th>
                           ))}
                         </tr>
@@ -3239,7 +3298,8 @@ export default function Workspace() {
                           .map((o) => (
                             <tr key={o.id}>
                               <td className="strong">{o.name}</td>
-                              {stages.map((s) => {
+                              {productionStages.map((s) => {
+                                if (fulfillmentMode && !fulfillmentApplies(o, fulfillmentItemForStage(s))) return <td key={s}>—</td>;
                                 const date =
                                   active.data.milestones[o.id]?.[s] || "";
                                 return (

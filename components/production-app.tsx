@@ -6,6 +6,8 @@ import { CheckCircle2, Clock3, DoorOpen, LogOut, Play, Square } from "lucide-rea
 import { supabase } from "@/lib/supabase";
 import { normalizeProject, resolvePhaseForOpening } from "@/lib/phases";
 import { readProductionLabel, type ProductionWorkKind } from "@/lib/production-qr";
+import { fulfillmentApplies, fulfillmentStage } from "@/lib/fulfillment-progress";
+import { projectFulfillment } from "@/lib/project-fulfillment";
 import { eligible, str } from "@/lib/production";
 import { canManageProduction, isWorkspaceRole } from "@/lib/access";
 import { PieceRateReport } from "./piece-rate-report";
@@ -17,7 +19,7 @@ const elapsed = (row: ProductionWorkSession, now: number) => Math.max(0, new Dat
 const errorMessage = (error: unknown, fallback: string) =>
   typeof error === "object" && error && "message" in error && typeof error.message === "string" ? error.message : fallback;
 const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const installationStage = { frame: "Frames installed", door: "Doors installed", hardware: "Hardware installed" } as const;
+
 const asProject = (row: Record<string, unknown>) => normalizeProject(row as unknown as Project);
 type ScannedOpening = { projectId: string; phaseId: string; openingId: string; kind: "frame" | "door" | "hardware" };
 
@@ -40,7 +42,7 @@ export function ProductionApp() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [view, setView] = useState<"production" | "installation" | "report">("production");
+  const [view, setView] = useState<"production" | "installation" | "pickup" | "report">("production");
   const [scanInput, setScanInput] = useState("");
   const [manager, setManager] = useState(false);
   const [reportRevision, setReportRevision] = useState(0);
@@ -110,6 +112,7 @@ export function ProductionApp() {
     setOpeningId(opening.id);
     setWorkKind(label.kind);
     setScannedOpening({ ...label, phaseId: phase.id });
+    if (projectFulfillment(project.data) === "Will Call") setView("pickup");
     setScanError("");
     setError("");
   }, []);
@@ -147,7 +150,11 @@ export function ProductionApp() {
   const ownSessions = useMemo(() => sessions.filter((row) => row.worker_email.toLowerCase() === email.toLowerCase()), [sessions, email]);
   const shift = ownSessions.find((row) => row.work_kind === "shift" && row.status === "running");
   const task = ownSessions.find((row) => row.work_kind !== "shift" && row.status === "running");
-  const project = projects.find((row) => row.id === activeProject && (view !== "installation" || row.data.installing));
+  const fieldMode = view === "installation" ? "Install" : view === "pickup" ? "Will Call" : undefined;
+  const permitsProject = (row: Project) => !fieldMode || projectFulfillment(row.data) === fieldMode ||
+    (fieldMode === "Install" && !row.data.fulfillmentMode && row.data.installing);
+  const project = projects.find((row) => row.id === activeProject && permitsProject(row));
+  const stage = fieldMode ? fulfillmentStage[fieldMode][workKind] : "";
   const phases = project?.data.phases || [];
   const phase = phases.find((row) => row.id === activePhase) || phases[0];
   const openings: Row[] = (phase?.data.openings || []).filter(eligible);
@@ -193,16 +200,15 @@ export function ProductionApp() {
     finally { setBusy(false); }
   }
 
-  async function confirmInstallation() {
-    if (!project || !phase || !opening || !project.data.installing) return;
+  async function confirmFulfillment() {
+    if (!project || !phase || !opening || !fieldMode || !fulfillmentApplies(opening, workKind)) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const { data, error } = await supabase.rpc("record_field_installation", {
+      const { data, error } = await supabase.rpc(view === "pickup" ? "record_field_pickup" : "record_field_installation", {
         p_project_id: project.id, p_phase_id: phase.id, p_opening_id: opening.id,
         p_kind: workKind, p_timezone: timezone(),
       });
       if (error) throw error;
-      const stage = installationStage[workKind];
       setProjects((current) => current.map((job) => job.id !== project.id ? job : {
         ...job, data: { ...job.data, phases: job.data.phases?.map((item) => item.id !== phase.id ? item : ({
           ...item, data: { ...item.data, milestones: { ...item.data.milestones,
@@ -210,8 +216,8 @@ export function ProductionApp() {
           } },
         })) },
       }));
-      setMessage(data.alreadyRecorded ? `${opening.name} was already marked installed on ${data.date}.` : `${opening.name}: ${workKind} installation recorded.`);
-    } catch (cause) { setError(errorMessage(cause, "Could not record installation. Scan again and retry.")); }
+      setMessage(data.alreadyRecorded ? `${opening.name} was already recorded on ${data.date}.` : `${opening.name}: ${stage.toLowerCase()}.`);
+    } catch (cause) { setError(errorMessage(cause, "Could not record the milestone. Scan again and retry.")); }
     finally { setBusy(false); }
   }
 
@@ -241,7 +247,7 @@ export function ProductionApp() {
 
   return <main className="production-app"><header className="production-app-header"><div><span className="production-eyebrow">FORTIFIED DOORWORKS</span><h1>Production</h1><p>{email}</p></div><button className="production-icon-button" aria-label="Sign out" title="Sign out" onClick={async () => { await supabase.auth.signOut(); setEmail(""); setSessions([]); setProjects([]); setAuthenticated(false); setView("production"); openedLabel.current = ""; }}><LogOut size={19}/></button></header>
     <nav className="production-kind-picker" aria-label="Field app">
-      {([["production", "Production"], ["installation", "Installation"], ["report", "Piece rate"]] as const).map(([value, label]) =>
+      {([["production", "Production"], ["installation", "Installation"], ["pickup", "Will Call"], ["report", "Piece rate"]] as const).map(([value, label]) =>
         <button key={value} type="button" aria-pressed={view === value} className={view === value ? "selected" : ""} onClick={() => { setView(value); setMessage(""); setError(""); }}>{label}</button>)}
     </nav>
     {view === "report" && <PieceRateReport email={email} manager={manager} refreshKey={reportRevision}/>}
@@ -253,13 +259,13 @@ export function ProductionApp() {
     </form>}
 
     {view === "production" && <section className="production-shift-card"><div className="production-status-icon"><Clock3 size={21}/></div><div className="production-shift-copy"><strong>{shift ? "Shift in progress" : "Ready to start"}</strong><span>{shift ? `Started ${new Date(shift.started_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${formatProductionDuration(elapsed(shift, now))} elapsed` : "Start your shift before recording work."}</span></div>{shift ? <button className="production-stop" disabled={busy || !!task} onClick={() => void stop(shift)}><Square size={16}/> End</button> : <button className="production-primary production-start" disabled={busy} onClick={() => void startShift()}><Play size={16}/> Start shift</button>}</section>}
-    {(view === "installation" || (view === "production" && shift)) && <>
-      <section className="production-card"><div className="production-card-title"><DoorOpen size={19}/><h2>{view === "installation" ? "Choose the item to install" : "Choose your work"}</h2></div><label>Project<select value={activeProject} onChange={(event) => { setActiveProject(event.target.value); setActivePhase(""); setOpeningId(""); setScannedOpening(null); setScanError(""); }}><option value="">Select a project</option>{projects.filter((row) => row.status !== "Archived" && (view !== "installation" || row.data.installing)).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>{project && <label>Phase<select value={phase?.id || ""} onChange={(event) => { setActivePhase(event.target.value); setOpeningId(""); setScannedOpening(null); setScanError(""); }}>{phases.map((row: ProjectPhase) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}{phase && <label>Opening<select value={openingId} onChange={(event) => { setOpeningId(event.target.value); setScannedOpening(null); setScanError(""); }}><option value="">Select an opening</option>{openings.map((row) => <option key={row.id} value={row.id}>{str(row.name)} · {str(row.width)} × {str(row.height)}</option>)}</select></label>}
-        {scanMatchesCurrent && opening && <section className="production-scan-confirm" aria-label="Scanned opening confirmation"><span className="production-scan-eyebrow"><CheckCircle2 size={17}/> Scanned label · please verify</span><strong>{str(opening.name)}</strong><span className="production-scan-project">{project?.name} · {phase?.name}</span><span className="production-scan-details">{[`${str(opening.width) || "—"} × ${str(opening.height) || "—"}`, str(opening.handing), str(opening.frameType)].filter(Boolean).join(" · ")}</span><span className="production-scan-kind">{workKind[0].toUpperCase() + workKind.slice(1)} {view === "installation" ? "installation" : "work"}</span></section>}
+    {(fieldMode || (view === "production" && shift)) && <>
+      <section className="production-card"><div className="production-card-title"><DoorOpen size={19}/><h2>{view === "pickup" ? "Choose the item being picked up" : view === "installation" ? "Choose the item to install" : "Choose your work"}</h2></div><label>Project<select value={activeProject} onChange={(event) => { setActiveProject(event.target.value); setActivePhase(""); setOpeningId(""); setScannedOpening(null); setScanError(""); }}><option value="">Select a project</option>{projects.filter((row) => row.status !== "Archived" && permitsProject(row)).map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>{project && <label>Phase<select value={phase?.id || ""} onChange={(event) => { setActivePhase(event.target.value); setOpeningId(""); setScannedOpening(null); setScanError(""); }}>{phases.map((row: ProjectPhase) => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}{phase && <label>Opening<select value={openingId} onChange={(event) => { setOpeningId(event.target.value); setScannedOpening(null); setScanError(""); }}><option value="">Select an opening</option>{openings.map((row) => <option key={row.id} value={row.id}>{str(row.name)} · {str(row.width)} × {str(row.height)}</option>)}</select></label>}
+        {scanMatchesCurrent && opening && <section className="production-scan-confirm" aria-label="Scanned opening confirmation"><span className="production-scan-eyebrow"><CheckCircle2 size={17}/> Scanned label · please verify</span><strong>{str(opening.name)}</strong><span className="production-scan-project">{project?.name} · {phase?.name}</span><span className="production-scan-details">{[`${str(opening.width) || "—"} × ${str(opening.height) || "—"}`, str(opening.handing), str(opening.frameType)].filter(Boolean).join(" · ")}</span><span className="production-scan-kind">{workKind[0].toUpperCase() + workKind.slice(1)} {view === "pickup" ? "pickup" : view === "installation" ? "installation" : "work"}</span></section>}
         <div className="production-kind-picker" aria-label="Work type">{([ ["frame", "Frame"], ["door", "Door"], ["hardware", "Hardware"] ] as const).map(([kind, label]) => <button key={kind} className={workKind === kind ? "selected" : ""} onClick={() => { setWorkKind(kind); if (kind !== workKind) setScannedOpening(null); }}>{label}</button>)}</div>
-        {view === "installation" ? (
-          <button className="production-primary production-full-button" disabled={busy || !opening || !project?.data.installing || !!phase?.data.milestones[opening?.id || ""]?.[installationStage[workKind]]} onClick={() => void confirmInstallation()}>
-            <CheckCircle2 size={18}/>{phase?.data.milestones[opening?.id || ""]?.[installationStage[workKind]] ? "Already installed" : "Confirm " + workKind + " installed"}
+        {fieldMode ? (
+          <button className="production-primary production-full-button" disabled={busy || !opening || !fulfillmentApplies(opening, workKind) || !!phase?.data.milestones[opening.id]?.[stage]} onClick={() => void confirmFulfillment()}>
+            <CheckCircle2 size={18}/>{phase?.data.milestones[opening?.id || ""]?.[stage] ? "Already recorded" : `Confirm ${workKind} ${view === "pickup" ? "picked up" : "installed"}`}
           </button>
         ) : task && task.work_kind !== "coded" ? <button className="production-primary production-full-button" disabled={busy} onClick={() => void stop(task)}><Square size={18}/> Finish {task.work_kind} · {task.opening_mark}</button> : task?.work_kind === "coded" ? <button className="production-stop production-full-button" disabled={busy} onClick={() => void stop(task)}>Submit {task.coded_category}</button> : <button className="production-primary production-full-button" disabled={busy || !opening} onClick={() => void startTask(workKind)}><Play size={18}/> Start {workKind} work</button>}
       </section>
