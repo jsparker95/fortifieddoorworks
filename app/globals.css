@@ -2711,7 +2711,6 @@ th,
 .phase-calendar-grid[data-dragging="move"], .phase-calendar-grid[data-dragging="move"] button { cursor: grabbing; }
 .phase-calendar-grid:is([data-dragging="start"], [data-dragging="end"]),
 .phase-calendar-grid:is([data-dragging="start"], [data-dragging="end"]) button { cursor: ew-resize; }
-.calendar-day[data-drop-target] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .calendar-event:has(> [data-resize-edge="start"]) > :not(.calendar-resize-handle) { padding-inline-start: min(16px, 36%); }
 .calendar-event:has(> [data-resize-edge="end"]) > :not(.calendar-resize-handle) { padding-inline-end: min(16px, 36%); }
 .calendar-event.calendar-event-span > .calendar-resize-handle { padding: 0; }
