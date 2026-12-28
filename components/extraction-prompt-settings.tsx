@@ -45,7 +45,7 @@ export function ExtractionPromptSettings({ writable, demo }: { writable: boolean
     } finally { setSaving(false); }
   }
   return <section className="panel">
-    <div className="panel-heading"><div><h2>AI Prompts</h2><p>Guidance for model-based extraction. Source validation and human review still apply.</p></div></div>
+    <div className="panel-heading"><div><h2>AI Prompts</h2><p>The worker uses the latest saved instructions for each model-assisted extraction section.</p></div></div>
     <form className="form-grid" onSubmit={(event) => { event.preventDefault(); void save(draft); }}>
       <label>Extraction task<select value={task} disabled={saving} onChange={(event) => {
         const next = extractionPromptTasks.find((key) => key === event.target.value);
