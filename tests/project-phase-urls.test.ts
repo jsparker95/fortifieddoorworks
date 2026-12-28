@@ -41,7 +41,8 @@ test("phase edits autosave and project-list refreshes do not clear pending edits
   assert.match(workspace, /if \(syncedProjectRoute\.current !== routeKey\) \{\s*syncedProjectRoute\.current = routeKey;\s*setDirty\(false\)/);
   assert.match(workspace, /if \(syncedProjectRoute\.current !== routeKey && dirty && phaseDetail\) \{\s*if \(!busy\) void saveProject\(activeRef\.current\);\s*return;/);
   const phaseView = workspace.slice(workspace.indexOf("{active && derived && phaseDetail && ("));
-  assert.match(phaseView, /All changes saved/);
+  assert.match(phaseView, /Saving automatically…/);
+  assert.doesNotMatch(phaseView, /All changes saved/);
   assert.doesNotMatch(phaseView, /Save changes/);
 });
 
