@@ -318,6 +318,16 @@ export default function Workspace() {
       save: (r: Row) => void;
       singleColumn?: boolean;
     } | null>(null);
+  const [savedToast, setSavedToast] = useState(false);
+  const savedToastTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(savedToastTimer.current), []);
+
+  function showSavedToast() {
+    window.clearTimeout(savedToastTimer.current);
+    setSavedToast(true);
+    savedToastTimer.current = window.setTimeout(() => setSavedToast(false), 2500);
+  }
+
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const [mobile, setMobile] = useState(false),
@@ -623,7 +633,7 @@ export default function Workspace() {
     } : phase);
     const next = { ...active, data: { ...data, ...(phases.find((phase) => phase.id === currentPhase.id)?.data || {}), phases } };
     update(next);
-    if (await saveProject(next)) setNotice(`${row.name || row.component || "Draft item"} marked reviewed and saved.`);
+    await saveProject(next);
   }
   function openProfile() {
     if (pathname !== "/profile") profileReturnPath.current = pathname || "/";
@@ -908,7 +918,6 @@ export default function Workspace() {
     const phase: ProjectPhase = { id: crypto.randomUUID(), name, createdAt: new Date().toISOString(), data: structuredClone(blank) };
     const next = { ...active, data: { ...active.data, phases: [...(active.data.phases || []), phase] } };
     update(next);
-    setNotice("Phase created. Saving automatically…");
     setError("");
   }
   function renamePhase(phase: ProjectPhase) {
@@ -920,7 +929,6 @@ export default function Workspace() {
       return;
     }
     update({ ...active, data: { ...active.data, phases: (active.data.phases || []).map((item) => item.id === phase.id ? { ...item, name } : item) } });
-    setNotice("Phase renamed. Saving automatically…");
     setError("");
   }
   function completeScannedStep() {
@@ -992,10 +1000,8 @@ export default function Workspace() {
       setSplitOpen(false);
       setSection("Overview");
       setSelected([]);
-      setNotice("Saving phase split…");
-      setError("");
-      if (await saveProject(next)) setNotice("Phase split created and saved.");
-      else setNotice("Phase split could not be saved. Review the error and retry the save.");
+      setNotice("");
+      await saveProject(next);
     } catch (e) {
       setError(message(e));
     }
@@ -1056,16 +1062,18 @@ export default function Workspace() {
         if (current !== activeAtStart) {
           setActive({ ...current, version: saved.version, updated_at: saved.updated_at });
           setDirty(true);
-          setNotice("Saving newer changes…");
         } else {
           setActive(saved);
           setDirty(false);
-          setNotice("All changes saved.");
+          setNotice("");
+          showSavedToast();
         }
       }
       return true;
     } catch (e) {
       autosaveBlocked.current = activeAtStart;
+      window.clearTimeout(savedToastTimer.current);
+      setSavedToast(false);
       setError(message(e));
       return false;
     } finally {
@@ -1117,7 +1125,6 @@ export default function Workspace() {
     const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow)) };
     setError("");
     update(next);
-    setNotice(`Saving ${kind === "doorTypes" ? "door type" : kind === "openings" ? "opening" : kind === "walls" ? "wall type" : "hardware"} change…`);
     await saveProject(next);
   }
   const projectFields: Field[] = [
@@ -1931,7 +1938,6 @@ export default function Workspace() {
       updateData({ ...active.data, [kind]: [...active.data[kind], candidate] });
       setInlineDrafts((current) => ({ ...current, [draftKey]: { id: "" } }));
       setError("");
-      setNotice("Row added. Saving automatically…");
       return true;
     };
     const filtered = rows.filter((r) =>
@@ -2920,9 +2926,9 @@ export default function Workspace() {
                       <Trash2 size={16} /> Delete phase
                     </button>
                   )}
-                  <span className="label" role="status" aria-live="polite">
-                    {dirty ? busy ? "Saving…" : autosaveBlocked.current === active ? "Save failed" : "Saving automatically…" : "All changes saved"}
-                  </span>
+                  {dirty && <span className="label" role="status">
+                    {busy ? "Saving…" : autosaveBlocked.current === active ? "Save failed" : "Saving automatically…"}
+                  </span>}
                   {autosaveBlocked.current === active && !busy && (
                     <button className="button secondary" onClick={() => { autosaveBlocked.current = null; void saveProject(active); }}>Retry save</button>
                   )}
@@ -3588,6 +3594,9 @@ export default function Workspace() {
           </div>
           )}
         </main>
+      </div>
+      <div className="save-toast-region" role="status" aria-atomic="true">
+        {savedToast && <div className="save-toast"><Check size={16} aria-hidden="true" /> Saved</div>}
       </div>
       {edit && (
         <Editor

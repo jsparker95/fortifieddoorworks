@@ -763,6 +763,26 @@ progress::-moz-progress-bar {
   border: 1px solid #d97a4b;
   margin-right: 6px;
 }
+.save-toast-region {
+  position: fixed;
+  inset-block-start: max(16px, env(safe-area-inset-top));
+  inset-inline-end: max(16px, env(safe-area-inset-right));
+  z-index: 30;
+  pointer-events: none;
+}
+.save-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid #d8e5dc;
+  border-radius: 7px;
+  background: #edf4ef;
+  color: #31583d;
+  box-shadow: 0 3px 12px rgb(23 33 44 / 12%);
+  font-size: 13px;
+  font-weight: 600;
+}
 .notice,
 .error {
   display: flex;
