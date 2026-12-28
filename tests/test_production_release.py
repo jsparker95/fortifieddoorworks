@@ -33,9 +33,10 @@ class ProductionRelease(unittest.TestCase):
         self.statuses = {}
         self.deployments = {}
         self.calls = []
+        self.checks = {}
         self.output = Path(directory) / "github-output"
         stack.enter_context(patch.dict(os.environ, {"GITHUB_OUTPUT": str(self.output),
-                                                   "GITHUB_STEP_SUMMARY": ""}))
+                                                   "GITHUB_STEP_SUMMARY": "", "GITHUB_RUN_ID": "123"}))
         stack.enter_context(patch.object(release, "api", side_effect=self.api))
 
     def commit(self, path, content):
@@ -66,6 +67,9 @@ class ProductionRelease(unittest.TestCase):
             return self.pulls[int(path.split("/")[1])]
         if path.startswith("commits/"):
             return {"statuses": self.statuses.get(path.split("/")[1], [])}
+        if path == "check-runs" and method == "POST":
+            self.checks[payload["head_sha"]] = payload
+            return {}
         if path.startswith("statuses/") and method == "POST":
             self.statuses.setdefault(path.split("/")[1], []).insert(0, payload)
             return {}
@@ -107,6 +111,8 @@ class ProductionRelease(unittest.TestCase):
             self.assertEqual(release.git("show", f"{batch}:one.txt"), "one")
             self.assertEqual(release.git("show", f"{batch}:two.txt"), "two")
             self.assertEqual(release.commit_status(batch, release.VERIFIED)["state"], "success")
+            self.assertEqual(self.checks[batch]["name"], "verify")
+            self.assertEqual(self.checks[batch]["conclusion"], "success")
             release.plan("", scheduled=True)
         self.assertTrue(self.output.read_text().endswith("has_work=false\n"))
 

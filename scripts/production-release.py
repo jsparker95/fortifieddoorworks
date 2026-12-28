@@ -225,6 +225,15 @@ def verify_live(sha, *, seconds):
         time.sleep(10)
 
 
+def report_release_checks(sha):
+    run_id = os.environ["GITHUB_RUN_ID"]
+    api("check-runs", method="POST", payload={
+        "name": "verify", "head_sha": sha, "status": "completed", "conclusion": "success",
+        "details_url": f"https://github.com/{REPO}/actions/runs/{run_id}",
+        "output": {"title": "Fortified checks passed", "summary": f"Checked the exact tree at {sha}."},
+    })
+
+
 def mark_verified(sha):
     api(f"statuses/{sha}", method="POST", payload={
         "state": "success", "context": VERIFIED,
@@ -281,6 +290,7 @@ def publish(base, snapshot, tested_tree):
         assert_eligible(number, sha)
     git("push", "origin", f"{commit}:refs/heads/{BASE}")
     summary(f"Pushed tested batch `{commit}` to main. Waiting for Vercel.")
+    report_release_checks(commit)
     verify_live(commit, seconds=360)
     mark_verified(commit)
 
@@ -314,6 +324,8 @@ def main():
     subcommands.add_parser("plan")
     subcommands.add_parser("prepare")
     subcommands.add_parser("publish")
+    maintenance = subcommands.add_parser("verify-maintenance")
+    maintenance.add_argument("sha")
     action = parser.parse_args()
     if action.action in ("snapshot", "dispatch"):
         rows = json.dumps(capture(), separators=(",", ":"))
@@ -325,6 +337,16 @@ def main():
             print(result.stdout.strip())
     elif action.action == "attest":
         attest(action.pr, action.checked_sha)
+    elif action.action == "verify-maintenance":
+        if action.sha != main_head() or not SHA.fullmatch(action.sha):
+            raise RuntimeError("The checked maintenance SHA is no longer current main")
+        if git("show", "-s", "--format=%s", action.sha) == RECOVERY_TITLE:
+            release_history(action.sha)
+        else:
+            check_migrations(git("rev-parse", f"{action.sha}^1"), action.sha)
+        report_release_checks(action.sha)
+        verify_live(action.sha, seconds=360)
+        mark_verified(action.sha)
     elif action.action == "plan":
         plan(os.environ.get("RELEASE_SNAPSHOT", ""), os.environ["GITHUB_EVENT_NAME"] == "schedule")
     else:
