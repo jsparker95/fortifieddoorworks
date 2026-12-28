@@ -2954,54 +2954,6 @@ export default function Workspace() {
                 editable={demo || role === "manager" || role === "global_admin"} onChange={saveScheduleEvent} />}
               {section === "Overview" && (
                 <>
-                  <section className="panel dashboard-detail-panel">
-                    <div className="panel-heading"><h2>Billing</h2><strong>{billing}</strong></div>
-                    {(demo || role === "global_admin" || role === "manager") && billing !== "Pending fulfillment" &&
-                      <button type="button" className="button secondary" disabled={busy} onClick={() => updateData({
-                        ...active.data, invoicedAt: billing === "Invoiced" ? undefined : new Date().toISOString(),
-                      })}>{billing === "Invoiced" ? "Reopen billing" : "Mark invoiced"}</button>}
-                  </section>
-                  <div className="metrics">
-                    <Metric
-                      label="Active openings"
-                      value={derived.frames.length}
-                      icon={<DoorOpen />}
-                    />
-                    <Metric
-                      label="Hardware pieces"
-                      value={derived.hardwareTakeoff.reduce(
-                        (n, h) => n + h.count,
-                        0,
-                      )}
-                      icon={<Package />}
-                    />
-                    <Metric
-                      label="Production progress"
-                      value={productionProgress + "%"}
-                      icon={<Check />}
-                    />
-                    <Metric
-                      label="Needs review"
-                      value={derived.warnings.length + (reviewCounts?.totalDrafts || 0)}
-                      icon={<AlertCircle />}
-                    />
-                  </div>
-                  {!!reviewCounts?.totalDrafts && (
-                    <section className="panel review-panel">
-                      <div className="panel-heading">
-                        <h2><FileText size={18} /> Review extracted data</h2>
-                        <span className="label">{reviewCounts.totalDrafts} AI drafts</span>
-                      </div>
-                      <p>Extracted rows are saved in the phase tabs. Review them before including them in production totals, takeoff, labels, or submittals.</p>
-                      <div className="actions" style={{ flexWrap: "wrap" }}>
-                        {Object.entries({ ...kindNames, Frames: "openings" as const }).filter(([, kind]) => reviewCounts.drafts[kind] > 0).map(([name, kind]) => (
-                          <button key={kind} className="button secondary" onClick={() => { setSection(name); setTableQuery(""); }}>
-                            Review {name.toLowerCase()} ({reviewCounts.drafts[kind]})
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  )}
                   <div className="overview-grid">
                     <section className="panel">
                       <div className="panel-heading">
@@ -3347,6 +3299,13 @@ export default function Workspace() {
                       />
                     </div>
                     <span className="label">{productionProgress}% complete</span>
+                    {(demo || role === "global_admin" || role === "manager") && billing !== "Pending fulfillment" && (
+                      <button type="button" className="button secondary" disabled={busy} onClick={() => updateData({
+                        ...active.data, invoicedAt: billing === "Invoiced" ? undefined : new Date().toISOString(),
+                      })}>
+                        {billing === "Invoiced" ? "Reopen billing" : "Mark invoiced"}
+                      </button>
+                    )}
                   </div>
                   <div className="table-scroll production">
                     <table>
