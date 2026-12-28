@@ -8,7 +8,6 @@ export const extractionPromptDefaults = {
 
 export type ExtractionPromptTask = keyof typeof extractionPromptDefaults;
 export type ExtractionPrompt = { task: ExtractionPromptTask; instructions: string; version: number };
-export type ExtractionPromptSnapshot = Partial<Record<ExtractionPromptTask, { instructions: string; version: number }>>;
 
 export const extractionPromptLabels: Record<ExtractionPromptTask, string> = {
   walls: "Walls", doorTypes: "Door types", hardware: "Hardware", frames: "Frames", doors: "Doors",
@@ -16,15 +15,8 @@ export const extractionPromptLabels: Record<ExtractionPromptTask, string> = {
 
 export const extractionPromptTasks = Object.keys(extractionPromptDefaults) as ExtractionPromptTask[];
 
-export function extractionPromptContext(kind: string, snapshot: ExtractionPromptSnapshot | null | undefined) {
+export function extractionPromptContext(kind: string, prompts: readonly Pick<ExtractionPrompt, "task" | "instructions">[]) {
   const tasks: ExtractionPromptTask[] = kind === "walls" ? ["walls"] : kind === "types" ? ["doorTypes"]
     : kind === "hardware" ? ["hardware"] : kind === "doors" ? ["frames", "doors"] : kind === "plan" ? ["frames"] : [];
-  return tasks.map((task) => `${extractionPromptLabels[task]}: ${snapshot?.[task]?.instructions ?? extractionPromptDefaults[task]}`).join("\n");
-}
-
-export function extractionPromptSnapshot(rows: readonly ExtractionPrompt[]): ExtractionPromptSnapshot {
-  return Object.fromEntries(extractionPromptTasks.map((task) => {
-    const row = rows.find((prompt) => prompt.task === task);
-    return [task, { instructions: row?.instructions ?? extractionPromptDefaults[task], version: row?.version ?? 1 }];
-  }));
+  return tasks.map((task) => `${extractionPromptLabels[task]}: ${prompts.find((prompt) => prompt.task === task)?.instructions ?? extractionPromptDefaults[task]}`).join("\n");
 }

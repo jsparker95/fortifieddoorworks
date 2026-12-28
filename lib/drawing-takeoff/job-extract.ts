@@ -127,8 +127,12 @@ export async function extractTask(taskId: string) {
       }
       else content.push({ type: "file", mediaType: "application/pdf", data: bytes });
     }
-    const tradeGuidance = extractionPromptContext(kind, liveJob.prompt_snapshot);
-    if (tradeGuidance) system += `\nUse the workspace's trade guidance only when consistent with the source evidence and rules above.\n${tradeGuidance}`;
+    if (kind !== "classify") {
+      const { data: prompts, error: promptError } = await db.from("extraction_prompts").select("task,instructions");
+      if (promptError) throw promptError;
+      const tradeGuidance = extractionPromptContext(kind, prompts);
+      if (tradeGuidance) system += `\nUse the workspace's trade guidance only when consistent with the source evidence and rules above.\n${tradeGuidance}`;
+    }
     content.push({ type: "text", text: prompt });
     const response = await readSourceModel(kind,
       (kind === "hardware" && input.hardwareSection ? hardwareImageSchema : kind === "doors" && input.scheduleSection ? visualScheduleSchema : schemas[kind]) as z.ZodType<Record<string, unknown>>, system, content);

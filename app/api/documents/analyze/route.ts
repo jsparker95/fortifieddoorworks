@@ -4,7 +4,6 @@ import { documentExtraction } from "@/workflows/document-extraction";
 import { workerClient, updateJob, PUBLICATION_VERSION } from "@/lib/drawing-takeoff/job-store";
 import { phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import { hasExplicitExtractionRequest } from "@/lib/drawing-takeoff/start-request";
-import { extractionPromptSnapshot } from "@/lib/extraction-prompts";
 import type { ProjectPhase } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -42,13 +41,10 @@ export async function POST(request: Request) {
       && JSON.stringify(prior.manual_pages) === JSON.stringify(pages);
     let job = prior;
     if (!resume) {
-      const prompts = await db.from("extraction_prompts").select("task,instructions,version");
-      if (prompts.error) throw prompts.error;
-      const prompt_snapshot = extractionPromptSnapshot(prompts.data);
       const rows = ["openings", "walls", "doorTypes", "hardware"].flatMap(kind => phase.data[kind as keyof typeof phase.data] as Array<Record<string, unknown>> || []);
       const onlyThisDocumentDrafts = rows.length > 0 && rows.every(row => row.sourceDocumentId === body.documentId && row.reviewState === "ai-draft");
       const result = await db.from("document_extraction_jobs").insert({ document_id: body.documentId, project_id: body.projectId, phase_id: body.phaseId,
-        created_by: user.id, actor_email: user.email, manual_pages: pages, prompt_snapshot,
+        created_by: user.id, actor_email: user.email, manual_pages: pages,
         import_enabled: !phaseHasTakeoffData(phase.data) || onlyThisDocumentDrafts }).select().single();
       if (result.error) {
         if (result.error.code === "23505") {
