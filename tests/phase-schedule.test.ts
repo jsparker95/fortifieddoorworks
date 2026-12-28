@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { layoutScheduleWeek, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent } from "../lib/phase-schedule";
+import { layoutScheduleWeek, resizeScheduleEvent, scheduleLastDay, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent } from "../lib/phase-schedule";
 
 const existing: PhaseScheduleEvent = {
   id: "delivery",
@@ -12,24 +12,51 @@ const existing: PhaseScheduleEvent = {
 
 test("moving a legacy card keeps its time, notes, and ID", () => {
   const entry = { ...existing, notes: "Confirm the site contact" };
-  assert.deepEqual(shiftScheduleEvent(entry, "2027-01-31", "2027-02-02"), {
+  assert.deepEqual(shiftScheduleEvent(entry, "2027-02-02"), {
     ...entry,
     date: "2027-02-02",
     endDate: undefined,
   });
 });
 
-test("dragging a later day of a bar shifts the entire event by the same number of days", () => {
+test("a moved bar starts on the target day and keeps its duration and times", () => {
   const entry = { ...existing, date: "2027-03-10", endDate: "2027-03-12", endTime: "09:30" };
-  assert.deepEqual(shiftScheduleEvent(entry, "2027-03-12", "2027-03-15"), {
+  assert.deepEqual(shiftScheduleEvent(entry, "2027-03-15"), {
     ...entry,
-    date: "2027-03-13",
-    endDate: "2027-03-15",
+    date: "2027-03-15",
+    endDate: "2027-03-17",
   });
-  assert.deepEqual(shiftScheduleEvent(entry, "2027-03-12", "2027-02-28"), {
+  assert.deepEqual(shiftScheduleEvent(entry, "2027-02-28"), {
     ...entry,
-    date: "2027-02-26",
-    endDate: "2027-02-28",
+    date: "2027-02-28",
+    endDate: "2027-03-02",
+  });
+});
+
+test("resizing either edge changes only that edge and snaps to a quarter hour", () => {
+  const entry = { ...existing, endDate: "2027-02-03", endTime: "09:30" };
+  assert.deepEqual(resizeScheduleEvent(entry, "start", "2027-02-01", 0.512), {
+    ...entry, date: "2027-02-01", time: "12:15",
+  });
+  assert.deepEqual(resizeScheduleEvent(entry, "end", "2027-02-02", 0.75), {
+    ...entry, endDate: "2027-02-02", endTime: "18:00",
+  });
+  assert.equal(resizeScheduleEvent(entry, "start", "2027-02-03", 0.5), null);
+  assert.equal(resizeScheduleEvent(entry, "end", "2027-01-31", 16 / 24), null);
+});
+
+test("midnight ends on the edge of the last occupied day", () => {
+  const entry = resizeScheduleEvent(existing, "end", "2027-02-01", 1);
+  assert.equal(entry?.endDate, "2027-02-02");
+  assert.equal(entry?.endTime, "00:00");
+  assert.ok(entry);
+  assert.equal(scheduleLastDay(entry), "2027-02-01");
+  assert.equal(scheduleLastDay(shiftScheduleEvent(entry, "2027-03-01")), "2027-03-02");
+});
+
+test("moving a legacy card's start earlier leaves its original end day intact", () => {
+  assert.deepEqual(resizeScheduleEvent(existing, "start", "2027-01-30", 0.25), {
+    ...existing, date: "2027-01-30", time: "06:00", endDate: "2027-01-31",
   });
 });
 

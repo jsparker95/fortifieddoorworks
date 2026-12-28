@@ -1,5 +1,6 @@
 export const scheduledActivities = ["Production", "Delivery", "Installation", "Will Call"] as const;
 export type ScheduledActivity = (typeof scheduledActivities)[number];
+export type ScheduleEdge = "start" | "end";
 export type PhaseScheduleEvent = {
   id: string;
   activity: ScheduledActivity;
@@ -25,12 +26,32 @@ export function validScheduleEvent({ activity, date, time, endDate = date, endTi
     (endDate > date || !time || !endTime || endTime >= time);
 }
 
-export function shiftScheduleEvent<T extends PhaseScheduleEvent>(event: T, fromDay: string, toDay: string): T {
-  // Use calendar days so a daylight-saving transition does not change the local times.
-  const midnight = (day: string) => Date.parse(`${day}T00:00:00Z`);
-  const offset = midnight(toDay) - midnight(fromDay);
-  const shift = (day: string) => new Date(midnight(day) + offset).toISOString().slice(0, 10);
-  return { ...event, date: shift(event.date), endDate: event.endDate ? shift(event.endDate) : undefined };
+// Treat the date and time as wall-clock values, independent of daylight saving.
+const midnight = (day: string) => Date.parse(`${day}T00:00:00Z`);
+
+export function shiftScheduleEvent<T extends PhaseScheduleEvent>(event: T, toDay: string): T {
+  const offset = midnight(toDay) - midnight(event.date);
+  const endDate = event.endDate ? new Date(midnight(event.endDate) + offset).toISOString().slice(0, 10) : undefined;
+  return { ...event, date: toDay, endDate };
+}
+
+export function resizeScheduleEvent<T extends PhaseScheduleEvent>(event: T, edge: ScheduleEdge, day: string, position: number): T | null {
+  const minutes = Math.round(Math.max(0, Math.min(1, position)) * 96) * 15;
+  const [date, localTime] = new Date(midnight(day) + minutes * 60_000).toISOString().split("T");
+  const time = localTime.slice(0, 5);
+  const resized = edge === "start"
+    ? { ...event, date, time, endDate: event.endDate ?? event.date }
+    : { ...event, endDate: date, endTime: time };
+  if (!validScheduleEvent(resized)) return null;
+  if (resized.date === resized.endDate && resized.endTime && resized.endTime <= (resized.time || "00:00")) return null;
+  return resized;
+}
+
+export function scheduleLastDay(event: PhaseScheduleEvent) {
+  const endDate = event.endDate ?? event.date;
+  return event.endTime === "00:00" && endDate > event.date
+    ? new Date(midnight(endDate) - 1).toISOString().slice(0, 10)
+    : endDate;
 }
 
 function dayFraction(time: string) {
@@ -58,7 +79,7 @@ export function layoutScheduleWeek<T extends PhaseScheduleEvent>(events: readonl
     const end = endColumn + (multiDay && endDate <= lastDay && event.endTime ? dayFraction(event.endTime) : 1);
     // An event ending at midnight occupies no part of the next day.
     if (!(end > start)) return [];
-    const continuesAfter = endDate > lastDay && !(event.endTime === "00:00" && endDate === dayAfter(lastDay));
+    const continuesAfter = scheduleLastDay(event) > lastDay;
     return [{ event, start, end, multiDay, continuesBefore, continuesAfter }];
   }).sort((a, b) => a.start - b.start || a.event.date.localeCompare(b.event.date) || a.event.time.localeCompare(b.event.time));
 
@@ -70,12 +91,6 @@ export function layoutScheduleWeek<T extends PhaseScheduleEvent>(events: readonl
     return { ...segment, lane };
   });
   return { entries, laneCount: laneEnds.length };
-}
-
-function dayAfter(date: string) {
-  const next = new Date(`${date}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return next.toISOString().slice(0, 10);
 }
 
 export function scheduleTimeForDate(event: PhaseScheduleEvent, date: string) {
