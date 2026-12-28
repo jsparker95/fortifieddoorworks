@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 REPO = "jsparker95/fortifieddoorworks"
@@ -200,6 +201,7 @@ def check_migrations(base, tree):
 
 def verify_live(sha, *, seconds):
     deadline = time.monotonic() + seconds
+    origin = urlsplit(ORIGIN)
     while True:
         deployments = api(f"deployments?sha={sha}&environment=Production")
         for deployment in deployments:
@@ -215,8 +217,12 @@ def verify_live(sha, *, seconds):
                                 headers={"Cache-Control": "no-cache"})
                 with urlopen(probe, timeout=10) as reply:
                     deployed_sha = reply.read(128).decode().strip()
-                with urlopen(ORIGIN, timeout=10) as reply:
-                    if deployed_sha == sha and reply.url.startswith(f"{ORIGIN}/") and reply.status == 200:
+                    probe_origin = urlsplit(reply.url)
+                with urlopen(f"{ORIGIN}/", timeout=10) as reply:
+                    smoke_origin = urlsplit(reply.url)
+                    if (deployed_sha == sha and reply.status == 200
+                            and (probe_origin.scheme, probe_origin.netloc) == (origin.scheme, origin.netloc)
+                            and (smoke_origin.scheme, smoke_origin.netloc) == (origin.scheme, origin.netloc)):
                         return
             except (OSError, UnicodeError):
                 pass

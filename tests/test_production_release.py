@@ -196,6 +196,23 @@ class ProductionRelease(unittest.TestCase):
         self.assertEqual(release.commit_status(pending, release.VERIFIED)["state"], "success")
         self.assertTrue(self.output.read_text().endswith("has_work=false\n"))
 
+    def test_live_smoke_accepts_public_root_with_or_without_trailing_slash(self):
+        self.deployments[self.base] = [{"id": 1, "creator": {"login": "vercel[bot]"}}]
+        class Response(io.BytesIO):
+            status = 200
+
+            def __init__(self, url, content=b""):
+                super().__init__(content)
+                self.url = url
+
+        def fetch(request, *, timeout):
+            if isinstance(request, str):
+                return Response(release.ORIGIN)
+            return Response(request.full_url, f"{self.base}\n".encode())
+
+        with patch.object(release, "urlopen", side_effect=fetch):
+            release.verify_live(self.base, seconds=0)
+
     def test_verified_revert_returns_abandoned_commits_to_queue(self):
         sha = self.commit("one.txt", "one")
         self.add(1, sha)
