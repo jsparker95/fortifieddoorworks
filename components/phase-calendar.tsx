@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { layoutScheduleWeek, resizeScheduleEvent, scheduledActivities, scheduleDayFraction, scheduleLastDay, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent, type ScheduleEdge, type ScheduledActivity } from "@/lib/phase-schedule";
+import { layoutScheduleWeek, resizeScheduleEvent, scheduledActivities, scheduleDayFraction, scheduleTimeForDate, shiftScheduleEvent, validScheduleEvent, type PhaseScheduleEvent, type ScheduleEdge, type ScheduledActivity } from "@/lib/phase-schedule";
 import type { Project } from "@/lib/types";
 
 type CalendarEntry = PhaseScheduleEvent & { projectId: string; phaseId: string; projectName: string; phaseName: string };
@@ -48,8 +48,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   const lastDay = dateKey(last);
   const firstWeekOffset = first.getDay();
   const weekCount = Math.ceil((firstWeekOffset + last.getDate()) / 7);
-  const highlighted = dragPreview?.target?.entry;
-  const highlightEnd = highlighted && scheduleLastDay(highlighted);
+  const previewEntry = dragPreview?.target?.entry;
   const monthEntries = candidates.flatMap(({ events, ...context }) => events
     .filter((event) => event.date <= lastDay && (event.endDate ?? event.date) >= firstDay)
     .map((event) => ({ ...event, ...context })));
@@ -204,8 +203,8 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
             return number < 1 || number > last.getDate() ? null : dateKey(new Date(month.getFullYear(), month.getMonth(), number));
           });
           const { entries, laneCount } = layoutScheduleWeek(monthEntries, days);
-          const preview = highlighted && layoutScheduleWeek([highlighted], days, {
-            showTimeBounds: Boolean(highlighted.endTime || dragPreview?.target?.guide),
+          const preview = previewEntry && layoutScheduleWeek([previewEntry], days, {
+            showTimeBounds: Boolean(previewEntry.endTime || dragPreview?.target?.guide),
           }).entries[0];
           return <div className="calendar-week" key={week}
             style={{ gridTemplateRows: `42px ${laneCount ? `repeat(${laneCount}, max-content) ` : ""}minmax(4px, 1fr)` }}>
@@ -213,7 +212,6 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
               const guide = day && dragPreview?.target?.day === day ? dragPreview.target.guide : undefined;
               return <div className="calendar-day" key={column} aria-hidden={!day || undefined}
                 data-calendar-date={day ?? undefined}
-                data-drop-target={Boolean(day && highlighted && highlightEnd && highlighted.date <= day && day <= highlightEnd) || undefined}
                 style={{ gridColumn: column + 1 }}>
                 {day && (editable && candidates.length
                   ? <button type="button" className="icon-button" aria-label={`Schedule work on ${day}`} onClick={() => add(day)}>{Number(day.slice(-2))}</button>
@@ -237,7 +235,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
               const label = [multiDay ? event.activity : activity, context, range].filter(Boolean).join(" · ");
               return <button type="button" className={multiDay ? "calendar-event calendar-event-span" : "calendar-event"}
                 key={key} data-activity={event.activity} disabled={!editable} aria-label={label}
-                data-drag-source={highlighted && key === entryKey(highlighted) || undefined}
+                data-drag-source={previewEntry && key === entryKey(previewEntry) || undefined}
                 title={[label, !phaseId ? event.notes : ""].filter(Boolean).join("\n")}
                 style={{
                   gridColumn: `${firstColumn + 1} / ${afterLastColumn + 1}`,
