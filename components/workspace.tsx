@@ -999,7 +999,7 @@ export default function Workspace() {
       setError(message(e));
     }
   }
-  async function saveProject(projectToSave = active): Promise<boolean> {
+  async function saveProject(projectToSave = active, activeAtStart = projectToSave): Promise<boolean> {
     if (!projectToSave || operation.current) return false;
     operation.current = true;
     setBusy(true);
@@ -1052,7 +1052,7 @@ export default function Workspace() {
       const current = activeRef.current;
       autosaveBlocked.current = null;
       if (current?.id === saved.id) {
-        if (current !== projectToSave) {
+        if (current !== activeAtStart) {
           setActive({ ...current, version: saved.version, updated_at: saved.updated_at });
           setDirty(true);
           setNotice("Saving newer changes…");
@@ -1064,7 +1064,7 @@ export default function Workspace() {
       }
       return true;
     } catch (e) {
-      autosaveBlocked.current = projectToSave;
+      autosaveBlocked.current = activeAtStart;
       setError(message(e));
       return false;
     } finally {
@@ -1423,8 +1423,7 @@ export default function Workspace() {
     const next = { ...current, data: { ...data, ...(phaseId === data.activePhaseId ? { scheduledWork } : {}),
       phases: data.phases?.map((item) => item.id === phaseId ? { ...item, data: { ...item.data, scheduledWork } } : item) } };
     if (operation.current) throw new Error("Wait for the current save to finish.");
-    if (activeRef.current?.id === projectId) { activeRef.current = next; update(next); }
-    if (!await saveProject(next)) throw new Error("Resolve the save error and try again.");
+    if (!await saveProject(next, current)) throw new Error("Resolve the save error and try again.");
   }
   async function duplicate() {
     if (!active || operation.current) return;

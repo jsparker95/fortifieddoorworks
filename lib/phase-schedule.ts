@@ -25,6 +25,14 @@ export function validScheduleEvent({ activity, date, time, endDate = date, endTi
     (endDate > date || !time || !endTime || endTime >= time);
 }
 
+export function shiftScheduleEvent<T extends PhaseScheduleEvent>(event: T, fromDay: string, toDay: string): T {
+  // Use calendar days so a daylight-saving transition does not change the local times.
+  const midnight = (day: string) => Date.parse(`${day}T00:00:00Z`);
+  const offset = midnight(toDay) - midnight(fromDay);
+  const shift = (day: string) => new Date(midnight(day) + offset).toISOString().slice(0, 10);
+  return { ...event, date: shift(event.date), endDate: event.endDate ? shift(event.endDate) : undefined };
+}
+
 function dayFraction(time: string) {
   const [hours, minutes] = time.split(":").map(Number);
   return (hours * 60 + minutes) / (24 * 60);
