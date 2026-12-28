@@ -28,6 +28,7 @@ export function duplicateProject(source: Project): {
       ...structuredClone(value),
       openings: value.openings.map((opening) => ({ ...opening, id: idMap.get(opening.id)! })),
       milestones: {},
+    installerPlanPages: [],
       takeoffSelection: {},
       elevations: (value.elevations || []).map((item) => ({ ...item, openingId: idMap.get(item.openingId) || item.openingId })),
       woodDoorOrders: (value.woodDoorOrders || []).map((item) => ({ ...item, openingId: idMap.get(item.openingId) || item.openingId })),

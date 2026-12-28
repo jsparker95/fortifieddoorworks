@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, FileText, LoaderCircle, Upload } from "lucide-react";
+import { ExternalLink, FileText, Folder, LoaderCircle, Upload } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { projectFileSizeError, RESUMABLE_UPLOAD_THRESHOLD, uploadLargeProjectFile } from "@/lib/project-file-upload";
+import { projectFileFolders, type InstallerPlanPage, type ProjectFileFolder } from "@/lib/project-file-folders";
 import { ProjectFileDialog } from "./project-file-dialog";
 import type { Kind, Row, ProjectPhase, ProjectDocument } from "@/lib/types";
 
@@ -20,11 +21,14 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 };
 const ALLOWED_MIME_TYPES = new Set(Object.values(MIME_BY_EXTENSION));
 
-export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, onProgressSaved }: {
+export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, onProgressSaved, canRemove, onPin }: {
   projectId: string; demo: boolean; phases: ProjectPhase[]; activePhaseId: string;
+  canRemove: boolean;
+  onPin: (phaseId: string, page: InstallerPlanPage) => Promise<void>;
   onProgressSaved?: () => Promise<void>;
   onApply: (phaseId: string, rows: Partial<Record<Kind, Row[]>>, onlyIfEmpty?: boolean) => boolean | void | Promise<boolean | void>;
 }) {
+  const [folder, setFolder] = useState<ProjectFileFolder | "Unfiled" | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<ProjectDocument | null>(null);
   const [documents, setDocuments] = useState<ProjectDocument[]>([]);
   const [busy, setBusy] = useState(false);
@@ -36,7 +40,7 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
   const refresh = useCallback(async () => {
     if (demo) return;
     const [files, jobs] = await Promise.all([
-      supabase.from("project_documents").select("*").eq("project_id", projectId).order("created_at", { ascending: false }),
+      supabase.from("project_documents").select("*").eq("project_id", projectId).is("archived_at", null).order("created_at", { ascending: false }),
       supabase.from("document_extraction_jobs").select("document_id,status,progress").eq("project_id", projectId).order("created_at", { ascending: false }).limit(100),
     ]);
     if (files.error) setError(files.error.message);
@@ -88,10 +92,11 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
       const { error: rowError } = await supabase.from("project_documents").insert({
         id,
         project_id: projectId,
-        phase_id: activePhaseId || null,
+        phase_id: null,
         file_name: file.name,
         storage_path: path,
         document_type: "project_file",
+        folder: folder === "Unfiled" ? null : folder || (mimeType.startsWith("image/") ? "Photos" : null),
         revision_label: "",
         status: "uploaded",
       }).select("*").single();
@@ -100,6 +105,7 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
         throw rowError;
       }
       setNotice(file.name.toLowerCase().endsWith(".pdf") ? "PDF uploaded. Open the file and choose Begin extraction when you’re ready." : "File added to project.");
+      if (!folder) setFolder(mimeType.startsWith("image/") ? "Photos" : "Unfiled");
       await refresh();
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "Upload failed.");
@@ -108,6 +114,8 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
     }
   }
 
+  const folderNames = documents.some((document) => !document.folder) ? [...projectFileFolders, "Unfiled" as const] : projectFileFolders;
+  const shown = folder ? documents.filter((document) => (document.folder || "Unfiled") === folder) : [];
   return (
     <section className="panel project-files-panel">
       <div className="project-files-heading">
@@ -124,9 +132,16 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
       ) : (
         <>
           {busy && <p className="project-file-uploading" role="status" aria-live="polite"><LoaderCircle size={14} className="document-spinner" /> {`Uploading file… ${uploadPercent}% · Keep this page open until the upload finishes.`}</p>}
-          {documents.length ? (
+          <nav className="project-file-folders" aria-label="File folders">
+            {folderNames.map((name) => <button type="button" key={name}
+              className={`button ${folder === name ? "" : "secondary"}`} aria-pressed={folder === name}
+              onClick={() => setFolder((current) => current === name ? null : name)}>
+              <Folder size={16} />{name} <span>{documents.filter((file) => (file.folder || "Unfiled") === name).length}</span>
+            </button>)}
+          </nav>
+          {shown.length ? (
             <ul className="project-file-list">
-              {documents.map((document) => (
+              {shown.map((document) => (
                 <li key={document.id}>
                   <button type="button" onClick={() => setSelectedDocument(document)}>
                     <FileText size={17} />
@@ -137,10 +152,10 @@ export function ProjectFiles({ projectId, demo, phases, activePhaseId, onApply, 
                 </li>
               ))}
             </ul>
-          ) : !busy && <p className="project-files-empty">No files yet. Upload plans, contracts, or other shared project files.</p>}
+          ) : !busy && folder && <p className="project-files-empty">No files in {folder}.</p>}
         </>
       )}
-      {selectedDocument && <ProjectFileDialog onProgressSaved={onProgressSaved} document={selectedDocument} phases={phases} activePhaseId={activePhaseId}
+      {selectedDocument && <ProjectFileDialog canRemove={canRemove} onPin={onPin} onProgressSaved={onProgressSaved} document={selectedDocument} phases={phases} activePhaseId={activePhaseId}
         onClose={() => { setSelectedDocument(null); void refresh(); }} onApply={onApply}
         onUpdated={(document) => { setSelectedDocument(document); setDocuments((rows) => rows.map((row) => row.id === document.id ? document : row)); }} />}
       {error && <p className="project-files-message is-error" role="alert">{error}</p>}

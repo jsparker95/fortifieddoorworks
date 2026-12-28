@@ -658,14 +658,16 @@ export async function downloadDocument(
   project: Project,
   type: string,
   opts: Parameters<typeof makeDocument>[2],
+  onGenerated?: (file: File) => Promise<void>,
 ) {
   const bytes = await makeDocument(project, type, opts);
-  const url = URL.createObjectURL(
-    new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
-  );
+  const filename = documentDownloadFilename(project.name, type, opts?.labelKind);
+  const file = new File([new Uint8Array(bytes)], filename, { type: "application/pdf" });
+  await onGenerated?.(file);
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = documentDownloadFilename(project.name, type, opts?.labelKind);
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

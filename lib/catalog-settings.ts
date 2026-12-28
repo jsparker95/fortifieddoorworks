@@ -59,3 +59,9 @@ export function catalogBrandId(rows: Catalog[], category: string, value: string)
   if (!brand) throw new Error(`Choose a brand from ${brands} in Settings.`);
   return brand.id;
 }
+
+export function doorMaterialsForBrand(rows: Catalog[], brand: string) {
+  const brandId = rows.find((row) => row.category === "Door brands" && row.value === brand)?.id;
+  return rows.filter((row) => row.category === "Door materials" &&
+    (!row.brand_id || row.brand_id === brandId)).map((row) => row.value);
+}

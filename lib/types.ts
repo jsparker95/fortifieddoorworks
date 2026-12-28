@@ -1,3 +1,4 @@
+import type { InstallerPlanPage, ProjectFileFolder } from "./project-file-folders";
 import type { FulfillmentMode } from "./project-fulfillment";
 import type { CloseoutLetter } from "./contractor-documents";
 
@@ -63,6 +64,7 @@ export type PhaseContent = {
   milestones: Record<string, Record<string, string>>;
   references: Row[];
   links: string[];
+  installerPlanPages?: InstallerPlanPage[];
   takeoffSelection?: Record<string, boolean>;
   /** Phase-specific installation labor assumptions (hours/unit and sell price/unit). */
   installRates?: Record<string, { hours: number; price: number }>;
@@ -91,6 +93,8 @@ export type ProjectDocument = {
   file_name: string;
   storage_path: string;
   document_type: string;
+  folder?: ProjectFileFolder | null;
+  archived_at?: string | null;
   revision_label: string;
   description: string;
   page_count: number | null;

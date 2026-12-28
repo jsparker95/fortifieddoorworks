@@ -61,7 +61,6 @@ import {
   resolvePhaseForOpening,
 } from "@/lib/phases";
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
-import { openingReviewColumns } from "@/lib/opening-review-columns";
 import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
@@ -71,7 +70,11 @@ import { defaultProjectStatuses, projectStatusLabel, type ProjectStatus } from "
 import { fulfillmentFields, fulfillmentModes, isFulfillmentMode, projectFulfillment } from "@/lib/project-fulfillment";
 import { DashboardActivity } from "./dashboard-activity";
 import { InfiniteRecordTable } from "./infinite-record-table";
+import { doorMaterialsForBrand } from "@/lib/catalog-settings";
+import { InstallerPlanPages } from "./installer-plan-pages";
+import type { InstallerPlanPage } from "@/lib/project-file-folders";
 import { ProjectFiles } from "./project-files";
+import { saveGeneratedProjectFile } from "@/lib/generated-project-file";
 import { ProductionTracker } from "./production-tracker";
 import { VendorDirectory } from "./vendor-directory";
 import { InstallationEstimator } from "./installation-estimator";
@@ -92,7 +95,6 @@ import {
 } from "@/lib/project-sorting";
 const sections = [
   "Overview",
-  "Openings",
   "Walls",
   "Door types",
   "Hardware",
@@ -104,7 +106,6 @@ const sections = [
   "Label printing",
 ];
 const kindNames: Record<string, Kind> = {
-  Openings: "openings",
   Walls: "walls",
   "Door types": "doorTypes",
   Hardware: "hardware",
@@ -492,6 +493,7 @@ export default function Workspace() {
     () => (active ? derive(active.data) : null),
     [active],
   );
+  const frameViewById = new Map(derived?.frames.map((frame) => [frame.id, frame]));
   const reviewCounts = useMemo(() => active ? phaseReviewCounts(active.data) : null, [active]);
   const summaries = useMemo(
     () =>
@@ -1245,7 +1247,7 @@ export default function Workspace() {
       },
     });
   }
-  function rowEditor(kind: Kind, row?: Row) {
+  function rowEditor(kind: Kind, row?: Row, doorView = false) {
     if (!active) return;
     const defaultVendor = kind === "hardware" ? vendors.find((vendor) => vendor.name.toLowerCase() === "iml") : undefined;
     const initial = row || {
@@ -1262,7 +1264,8 @@ export default function Workspace() {
             hardware: "hardware item",
             openings: "opening",
           }[kind],
-      fields: fields(kind, active.data, catalogs, vendors),
+      fields: fields(kind, active.data, catalogs, vendors).filter((field) => !doorView ||
+        ["doorType", "group", "fire", "doorMaterial", "doorFinish", "doorThickness", "pr", "notes"].includes(field.key)),
       initial,
       save: (r) => {
         if (!r.supplier && kind === "hardware") r.supplier = defaultVendor?.name || "";
@@ -1430,7 +1433,7 @@ export default function Workspace() {
         const { data: documents, error: documentError } = await supabase
           .from("project_documents")
           .select("*")
-          .eq("project_id", source.id);
+          .eq("project_id", source.id).is("archived_at", null);
         if (documentError) throw documentError;
 
         for (const document of documents || []) {
@@ -1466,6 +1469,7 @@ export default function Workspace() {
             storage_path: path,
             document_type: document.document_type,
             revision_label: document.revision_label,
+            folder: document.folder ?? null,
             description: document.description || "",
             page_count: document.page_count,
             status: document.status,
@@ -1492,6 +1496,22 @@ export default function Workspace() {
       operation.current = false;
     }
   }
+  async function saveInstallerShortcut(phaseId: string, page: InstallerPlanPage) {
+    const current = activeRef.current;
+    if (!current || operation.current) throw new Error("Wait for the current save before adding a shortcut.");
+    const data = persistActivePhase(current.data);
+    const phase = data.phases?.find((entry) => entry.id === phaseId);
+    if (!phase) throw new Error("The selected phase no longer exists.");
+    const pages = (phase.data.installerPlanPages || []).filter((item) => item.documentId !== page.documentId || item.page !== page.page);
+    const installerPlanPages = [...pages, page];
+    const next = { ...current, data: {
+      ...data, ...(data.activePhaseId === phaseId ? { installerPlanPages } : {}),
+      phases: data.phases?.map((item) => item.id === phaseId ? { ...item, data: { ...item.data, installerPlanPages } } : item),
+    } };
+    activeRef.current = next;
+    update(next);
+    if (!await saveProject(next)) throw new Error("Resolve the project save error and try again.");
+  }
   async function exportPDF(type: string, selectedTakeoffOnly = false) {
     if (!active) return;
     setBusy(true);
@@ -1516,8 +1536,8 @@ export default function Workspace() {
         selected: labelMode === "selected" ? selected : undefined,
         contractor: contractors.find((c) => c.id === active.contractor_id)
           ?.name,
-      });
-      setNotice(type + " PDF downloaded.");
+      }, demo ? undefined : (file) => saveGeneratedProjectFile(active, type, file));
+      setNotice(demo ? type + " PDF downloaded." : "PDF saved to Project Compliance and downloaded.");
     } catch (e) {
       setError(message(e));
     } finally {
@@ -1571,7 +1591,7 @@ export default function Workspace() {
             },
             { key: "value", label: "Value", required: true },
             { key: "description", label: "Description", type: "textarea" },
-            ...documentCategories.filter((category) => catalogBrandCategory(category)).map((category) => ({ key: "brand", label: "Brand", options: catalogs.filter((brand) => brand.category === catalogBrandCategory(category)).map((brand) => brand.value), required: true, visibleWhen: { key: "category", value: category } })),
+            ...[...documentCategories, "Door materials"].filter((category) => catalogBrandCategory(category)).map((category) => ({ key: "brand", label: "Brand", options: catalogs.filter((brand) => brand.category === catalogBrandCategory(category)).map((brand) => brand.value), required: category !== "Door materials", visibleWhen: { key: "category", value: category } })),
             ...["Door cutsheets", "Frame cutsheets"].map((category) => ({ key: "match_value", label: category === "Door cutsheets" ? "Auto-match door material (optional)" : "Auto-match frame type (optional)", options: catalogs.filter((option) => option.category === cutsheetMatchCategory(category)).map((option) => option.value), visibleWhen: { key: "category", value: category } })),
           ];
     setEdit({
@@ -1595,7 +1615,8 @@ export default function Workspace() {
           );
           if (type === "catalogs") {
             payload.value = catalogFieldValue("value", String(payload.value));
-            payload.brand_id = catalogBrandCategory(String(r.category)) ? catalogBrandId(catalogs, String(r.category), String(r.brand || "")) : null;
+            payload.brand_id = catalogBrandCategory(String(r.category)) && (r.category !== "Door materials" || r.brand)
+              ? catalogBrandId(catalogs, String(r.category), String(r.brand || "")) : null;
             payload.match_value = cutsheetMatchCategory(String(r.category)) ? r.match_value || null : null;
             if ((row as Catalog | undefined)?.document_path && r.category !== (row as Catalog).category) throw new Error("Keep this record in its current category while it has an attached document.");
           }
@@ -1779,8 +1800,10 @@ export default function Workspace() {
     columns: { key: string; label: string }[],
     kind?: Kind,
   ) {
-    if (kind === "openings") columns = openingReviewColumns(columns);
-    const readableGrid = !!kind && kind !== "hardware";
+    const framesGrid = kind === "openings" && section === "Frames";
+    const doorsGrid = section === "Doors";
+    const readableGrid = !!kind && kind !== "hardware" && !framesGrid;
+    const sourceRows = (kind === "openings" || doorsGrid) && active ? new Map(active.data.openings.map((row) => [row.id, row])) : null;
     const draftKey = kind && active ? `${active.id}:${active.data.activePhaseId || "default"}:${kind}` : "";
     const draft = kind && draftKey ? (inlineDrafts[draftKey] || { id: "" }) : null;
     const draftFields = kind && active ? fields(kind, active.data, catalogs, vendors) : [];
@@ -1820,7 +1843,7 @@ export default function Workspace() {
       return true;
     };
     const supplierKey = kind === "openings" ? "frameSupplier" : "supplier";
-    const showLeadTime = !!kind && ["openings", "doorTypes", "hardware"].includes(kind);
+    const showLeadTime = !!kind && !framesGrid && ["doorTypes", "hardware"].includes(kind);
     const filtered = rows.filter((r) =>
       Object.values(r)
         .join(" ")
@@ -1852,6 +1875,7 @@ export default function Workspace() {
           ? row.veSelected ? "veComponent" : "component"
           : key;
       const field = draftFields.find((candidate) => candidate.key === sourceKey);
+      const choices = kind === "doorTypes" && sourceKey === "material" ? doorMaterialsForBrand(catalogs, str(row.brand)) : field?.options;
       const value = kind === "hardware"
         ? sortValue(row, key)
         : key === supplierKey && ["openings", "doorTypes"].includes(kind)
@@ -1868,7 +1892,7 @@ export default function Workspace() {
         },
       };
       if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps} rows={2} />;
-      if (field.options) return <select key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps}><option value="">—</option>{!field.options.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{field.options.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
+      if (choices) return <select key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
       return <input key={`${row.id}:${key}:${String(row[sourceKey] ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
     };
     return (
@@ -1902,12 +1926,12 @@ export default function Workspace() {
         <InfiniteRecordTable
           key={JSON.stringify([active?.id, active?.data.activePhaseId, section, tableQuery, kind === "hardware" ? hardwareSort : null])}
           rows={sorted}
-          className={kind === "hardware" ? "table-scroll hardware-fit-scroll" : readableGrid ? "table-scroll readable-record-scroll" : "table-scroll"}
+          className={kind === "hardware" ? "table-scroll hardware-fit-scroll" : readableGrid ? "table-scroll readable-record-scroll" : framesGrid || doorsGrid ? "table-scroll phase-fit-scroll" : "table-scroll"}
           label={`${section} schedule`}
           describedBy={readableGrid ? `record-grid-hint-${kind}` : undefined}
         >
           {(visibleRows) => <>
-          <table className={[kind ? "record-entry-table" : "", kind ? "compact-record-table" : "", kind === "hardware" ? "hardware-fit-table" : ""].filter(Boolean).join(" ") || undefined}>
+          <table className={[kind ? "record-entry-table" : "", kind ? "compact-record-table" : "", kind === "hardware" ? "hardware-fit-table" : "", framesGrid || doorsGrid ? "phase-fit-table" : ""].filter(Boolean).join(" ") || undefined}>
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -1916,7 +1940,7 @@ export default function Workspace() {
                   </th>
                 ))}
                 {showLeadTime && <th aria-sort={kind === "hardware" && hardwareSort.key === "vendorLeadTime" ? hardwareSort.direction === "asc" ? "ascending" : "descending" : undefined}>{kind === "hardware" ? <button type="button" className="hardware-sort" aria-label="Sort by Vendor lead time" onClick={() => setHardwareSort((current) => ({ key: "vendorLeadTime", direction: current.key === "vendorLeadTime" && current.direction === "asc" ? "desc" : "asc" }))}>Vendor lead time<span aria-hidden="true">{hardwareSort.key === "vendorLeadTime" ? hardwareSort.direction === "asc" ? "↑" : "↓" : "↕"}</span></button> : "Vendor lead time"}</th>}
-                {kind && <th>Actions</th>}
+                {(kind || doorsGrid) && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -1941,6 +1965,8 @@ export default function Workspace() {
                         : <span className="faint">Supplier not selected</span>}
                     </td>
                   )}
+                  {doorsGrid && <td><button className="icon-button" aria-label={`Edit door ${r.name}`}
+                    onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
                   {kind && (
                     <td>
                       <div className="row-actions">
@@ -1950,7 +1976,7 @@ export default function Workspace() {
                           aria-label={
                             "Edit " + (r.name || r.component || "row")
                           }
-                          onClick={() => rowEditor(kind, r)}
+                          onClick={() => rowEditor(kind, sourceRows?.get(r.id) || r)}
                         >
                           <Pencil size={15} />
                         </button>
@@ -2687,6 +2713,7 @@ export default function Workspace() {
                   </div>
                 </section>
                 <ProjectFiles key={`${active.id}:${deletionRevision}`} projectId={active.id} demo={demo}
+                  canRemove={role === "global_admin" && !demo} onPin={saveInstallerShortcut}
                   phases={active.data.phases || [activePhase(active.data)]}
                   activePhaseId={activePhase(active.data).id}
                   onProgressSaved={async () => {
@@ -2727,7 +2754,7 @@ export default function Workspace() {
           )}
           {active && derived && phaseDetail && (
             <>
-              <button
+              <div className="phase-workspace-header"><button
                 className="back-link"
                 onClick={async () => {
                   if (dirty) {
@@ -2781,7 +2808,8 @@ export default function Workspace() {
                   )}
                 </div>
               </div>
-              <nav className="tabs">
+              </div>
+              <nav className="tabs phase-workspace-tabs">
                 {sections.map((s) => (
                   <button
                     className={s === section ? "active" : ""}
@@ -2792,10 +2820,16 @@ export default function Workspace() {
                     }}
                   >
                     {s}
-                    {s === "Openings" && <span>{reviewCounts?.openings || 0}</span>}
+                    {s === "Frames" && <span>{reviewCounts?.openings || 0}</span>}
                   </button>
                 ))}
               </nav>
+              {section === "Overview" && !!active.data.installerPlanPages?.length &&
+                <InstallerPlanPages projectId={active.id} pages={active.data.installerPlanPages}
+                  onRemove={role === "global_admin" || role === "manager" ? (page) => update({
+                    ...active, data: { ...active.data, installerPlanPages: active.data.installerPlanPages?.filter((item) =>
+                      item.documentId !== page.documentId || item.page !== page.page) },
+                  }) : undefined} />}
               {section === "Overview" && (
                 <>
                   <div className="metrics">
@@ -2831,7 +2865,7 @@ export default function Workspace() {
                       </div>
                       <p>Extracted rows are saved in the phase tabs. Review them before including them in production totals, takeoff, labels, or submittals.</p>
                       <div className="actions" style={{ flexWrap: "wrap" }}>
-                        {Object.entries(kindNames).filter(([, kind]) => reviewCounts.drafts[kind] > 0).map(([name, kind]) => (
+                        {Object.entries({ ...kindNames, Frames: "openings" as const }).filter(([, kind]) => reviewCounts.drafts[kind] > 0).map(([name, kind]) => (
                           <button key={kind} className="button secondary" onClick={() => { setSection(name); setTableQuery(""); }}>
                             Review {name.toLowerCase()} ({reviewCounts.drafts[kind]})
                           </button>
@@ -2943,27 +2977,23 @@ export default function Workspace() {
                 </section>
               )}
               {section === "Frames" && (
-                <section className="panel">
+                <section className="panel phase-fit-panel">
                   <div className="panel-heading">
-                    <div>
-                      <h2>Frame schedule</h2>
-                      <p>
-                        Calculated depths, modifications and part names for
-                        active openings.
-                      </p>
-                    </div>
+                    <h2>Frame schedule</h2>
+                    <button className="button" onClick={() => rowEditor("openings")}><Plus size={16} /> Add opening</button>
                   </div>
-                  {table(derived.frames, [
+                  {table(active.data.openings.map((row) => frameViewById.get(row.id) || row), [
                     { key: "name", label: "Opening" },
-                    { key: "brand", label: "Brand" },
-                    { key: "width", label: "Width" },
-                    { key: "height", label: "Height" },
-                    { key: "depth", label: "Depth" },
-                    { key: "handing", label: "Handing" },
+                    { key: "width", label: "W" },
+                    { key: "height", label: "H" },
+                    { key: "wall", label: "Wall type" },
                     { key: "frameType", label: "Frame type" },
-                    { key: "accessories", label: "Modifications" },
-                    { key: "partName", label: "Part name" },
-                  ])}
+                    { key: "handing", label: "Hand" },
+                    { key: "doorType", label: "Door type" },
+                    { key: "group", label: "Hardware group" },
+                    { key: "depth", label: "Depth" },
+                    { key: "partName", label: "Calculated part" },
+                  ], "openings")}
                 </section>
               )}
               {section === "Doors" && (
@@ -2990,6 +3020,8 @@ export default function Workspace() {
                     { key: "height", label: "Height" },
                     { key: "handing", label: "Handing" },
                     { key: "brand", label: "Brand" },
+                    { key: "doorType", label: "Door type" },
+                    { key: "group", label: "Hardware group" },
                     { key: "material", label: "Material" },
                     { key: "window", label: "Window" },
                     { key: "fire", label: "Fire rating" },

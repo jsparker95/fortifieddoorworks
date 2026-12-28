@@ -3,6 +3,11 @@ export const str = (v: unknown) =>
   v === undefined || v === null ? "" : String(v);
 export const same = (a: unknown, b: unknown) =>
   str(a).toLowerCase() === str(b).toLowerCase();
+export const openingHasDoor = (row: Row) => {
+  const type = str(row.doorType).trim();
+  if (/^(?:n\/?a|none|no door)$/i.test(type) || (str(row.leafCount) !== "" && Number(row.leafCount) === 0)) return false;
+  return Boolean(type) || !/^(?:co|cased open(?:ing)?|window(?: frame)?|borrowed lite)$/i.test(str(row.frameType).trim());
+};
 export const eligible = (r: Row) => !r.deleted && r.reviewState !== "ai-draft" && !!str(r.name).trim();
 /** The Hardware tab includes drafts for review; production totals still use derive(). */
 export function hardwareReviewRows(data: Pick<ProjectData, "hardware">, computedHardware: Row[]): Row[] {
@@ -64,7 +69,7 @@ export function derive(data: ProjectData) {
     const partName = `${dims} ${depth} ${str(o.handing)} ${mods ? mods.replaceAll(",", "") + " " : ""}${str(o.frameType)}`;
     return { ...o, depth, accessories: mods, partName };
   });
-  const doors: Row[] = frames.map((o) => {
+  const doors: Row[] = frames.filter(openingHasDoor).map((o) => {
     const t = types.get(key(o.doorType));
     const h = groups.get(key(o.group)) || [];
     const typ = h
