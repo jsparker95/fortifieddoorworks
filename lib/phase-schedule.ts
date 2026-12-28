@@ -54,12 +54,14 @@ export function scheduleLastDay(event: PhaseScheduleEvent) {
     : endDate;
 }
 
-function dayFraction(time: string) {
+export function scheduleDayFraction(time: string) {
   const [hours, minutes] = time.split(":").map(Number);
   return (hours * 60 + minutes) / (24 * 60);
 }
 
-export function layoutScheduleWeek<T extends PhaseScheduleEvent>(events: readonly T[], days: readonly (string | null)[]) {
+export function layoutScheduleWeek<T extends PhaseScheduleEvent>(
+  events: readonly T[], days: readonly (string | null)[], { showTimeBounds = false } = {},
+) {
   const firstColumn = days.findIndex((day) => day !== null);
   const lastColumn = days.findLastIndex((day) => day !== null);
   const firstDay = days[firstColumn];
@@ -71,16 +73,18 @@ export function layoutScheduleWeek<T extends PhaseScheduleEvent>(events: readonl
     if (event.date > lastDay || endDate < firstDay) return [];
 
     const multiDay = endDate > event.date;
+    const timeBounded = multiDay || (showTimeBounds && Boolean(event.time || event.endTime) &&
+      (!event.endTime || event.endTime > (event.time || "00:00")));
     const continuesBefore = event.date < firstDay;
     const startColumn = continuesBefore ? firstColumn : days.indexOf(event.date);
     const endColumn = endDate > lastDay ? lastColumn : days.indexOf(endDate);
     if (startColumn < 0 || endColumn < 0) return [];
-    const start = startColumn + (multiDay && !continuesBefore && event.time ? dayFraction(event.time) : 0);
-    const end = endColumn + (multiDay && endDate <= lastDay && event.endTime ? dayFraction(event.endTime) : 1);
+    const start = startColumn + (timeBounded && !continuesBefore && event.time ? scheduleDayFraction(event.time) : 0);
+    const end = endColumn + (timeBounded && endDate <= lastDay && event.endTime ? scheduleDayFraction(event.endTime) : 1);
     // An event ending at midnight occupies no part of the next day.
     if (!(end > start)) return [];
     const continuesAfter = scheduleLastDay(event) > lastDay;
-    return [{ event, start, end, multiDay, continuesBefore, continuesAfter }];
+    return [{ event, start, end, multiDay, timeBounded, continuesBefore, continuesAfter }];
   }).sort((a, b) => a.start - b.start || a.event.date.localeCompare(b.event.date) || a.event.time.localeCompare(b.event.time));
 
   const laneEnds: number[] = [];

@@ -90,6 +90,15 @@ test("noon-to-noon bars begin and end halfway across their days", () => {
   assert.deepEqual(untimed.entries.map(({ start, end }) => [start, end]), [[0, 2]]);
 });
 
+test("a same-day resize preview uses the exact hours while the event card occupies the day", () => {
+  const days = [null, "2027-01-31", "2027-02-01"];
+  const event = { ...existing, time: "06:00", endDate: existing.date, endTime: "18:00" };
+  const [card] = layoutScheduleWeek([event], days).entries;
+  const [preview] = layoutScheduleWeek([event], days, { showTimeBounds: true }).entries;
+  assert.deepEqual([card.start, card.end], [1, 2]);
+  assert.deepEqual([preview.start, preview.end], [1.25, 1.75]);
+});
+
 test("week breaks clip the bar and an event ending at midnight does not enter the new day", () => {
   const range = { ...existing, date: "2027-01-30", time: "12:00", endDate: "2027-01-31", endTime: "12:00" };
   const saturday = [null, null, null, null, null, null, "2027-01-30"];
