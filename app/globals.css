@@ -2839,12 +2839,33 @@ th,
 .phase-hardware-table tbody tr[data-hardware-band] { background: var(--hardware-row-bg); }
 .phase-hardware-table [data-hardware-band] > td:first-child { border-inline-start: 4px solid var(--hardware-band); }
 .phase-hardware-table .phase-hardware-group-heading > td {
-  padding: 5px 8px;
+  padding: 0;
   background: var(--hardware-heading-bg);
   border-block: 1px solid #c8d1db;
   color: var(--ink);
   font-weight: 700;
 }
+.phase-hardware-toolbar { flex-wrap: wrap; gap: 8px 12px; }
+.hardware-group-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.hardware-group-actions .button { margin-left: 0; }
+.hardware-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.hardware-group-toggle svg { flex: none; }
+.hardware-group-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.hardware-group-toggle:hover { background: #00000008; }
+.hardware-group-toggle:focus-visible { outline-offset: -2px; }
 .hardware-brand-content { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .hardware-draft-icon {
   display: inline-grid;

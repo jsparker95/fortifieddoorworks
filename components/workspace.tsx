@@ -312,6 +312,7 @@ export default function Workspace() {
   activeRef.current = active;
   const [projectSort, setProjectSort] = useState<{ key: ProjectSortKey; direction: "asc" | "desc" }>({ key: "updated_at", direction: "desc" });
   const [hardwareSort, setHardwareSort] = useState<{ key: string; direction: "asc" | "desc" }>({ key: "group", direction: "asc" });
+  const [hardwareGroupViews, setHardwareGroupViews] = useState<Record<string, { collapsedByDefault: boolean; exceptions: Set<string> }>>({});
   const [dirty, setDirty] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
@@ -1977,9 +1978,24 @@ export default function Workspace() {
         .toLowerCase()
         .includes(tableQuery.toLowerCase()),
     );
-    const sorted: { row: Row; band?: number; startsGroup: boolean }[] = kind === "hardware"
+    const sorted: { row: Row; groupKey?: string; band?: number; startsGroup: boolean }[] = kind === "hardware"
       ? groupHardwareRows(filtered.filter(row => [row.group, row.brand, row.component, row.qty, row.frameMod, row.doorMod, row.doorPrep, row.veBrand, row.veComponent].some(value => str(value).trim())), hardwareSort)
       : filtered.map(row => ({ row, band: undefined, startsGroup: false }));
+    const groupView = hardwareGroupViews[draftKey];
+    const isGroupCollapsed = (groupKey?: string) => groupKey !== undefined &&
+      Boolean(groupView?.collapsedByDefault) !== Boolean(groupView?.exceptions.has(groupKey));
+    const displayRows = kind === "hardware"
+      ? sorted.filter(({ groupKey, startsGroup }) => startsGroup || !isGroupCollapsed(groupKey))
+      : sorted;
+    const setAllGroupsCollapsed = (collapsedByDefault: boolean) =>
+      setHardwareGroupViews(current => ({ ...current, [draftKey]: { collapsedByDefault, exceptions: new Set() } }));
+    const toggleHardwareGroup = (groupKey: string) => setHardwareGroupViews(current => {
+      const view = current[draftKey];
+      const exceptions = new Set(view?.exceptions);
+      if (exceptions.has(groupKey)) exceptions.delete(groupKey);
+      else exceptions.add(groupKey);
+      return { ...current, [draftKey]: { collapsedByDefault: view?.collapsedByDefault ?? false, exceptions } };
+    });
     const renderCell = (row: Row, { key, label, calculated }: ScheduleColumn) => {
       const value = row[key];
       const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
@@ -2031,9 +2047,15 @@ export default function Workspace() {
             </div>
           </div>
         ) : (
-          <div className="table-toolbar">
+          <div className={kind === "hardware" ? "table-toolbar phase-hardware-toolbar" : "table-toolbar"}>
             {searchRows}
             <span className="muted">{sorted.length} records</span>
+            {kind === "hardware" && sorted.length > 0 && (
+              <div className="hardware-group-actions" role="group" aria-label="Hardware group visibility">
+                <button type="button" className="button secondary" onClick={() => setAllGroupsCollapsed(false)}>Expand all</button>
+                <button type="button" className="button secondary" onClick={() => setAllGroupsCollapsed(true)}>Collapse all</button>
+              </div>
+            )}
             {kind && (
               <>
                 {kind === "hardware" && <button className="button" onClick={() => rowEditor("hardware")}><Plus size={16} /> Add hardware item</button>}
@@ -2059,7 +2081,10 @@ export default function Workspace() {
         )}
         <InfiniteRecordTable
           key={JSON.stringify([active?.id, active?.data.activePhaseId, section, tableQuery, kind === "hardware" ? hardwareSort : null])}
-          rows={sorted}
+          rows={displayRows}
+          formatStatus={kind === "hardware" && sorted.some(({ groupKey }) => isGroupCollapsed(groupKey))
+            ? visible => `Showing ${visible.filter(({ startsGroup }) => startsGroup).length} of ${sorted.filter(({ startsGroup }) => startsGroup).length} groups · ${visible.filter(({ groupKey }) => !isGroupCollapsed(groupKey)).length} of ${sorted.length} items visible`
+            : undefined}
           className="table-scroll phase-schedule-scroll"
           label={framesGrid ? "Frame schedule" : `${section} schedule`}
         >
@@ -2084,18 +2109,22 @@ export default function Workspace() {
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map(({ row: r, band, startsGroup }) => {
+              {visibleRows.map(({ row: r, band, groupKey, startsGroup }) => {
                 const draftLabel = r.sourcePage ? `AI draft, PDF page ${r.sourcePage}` : "AI draft";
+                const collapsed = isGroupCollapsed(groupKey);
                 return (
                   <Fragment key={r.id}>
-                    {startsGroup && (
+                    {startsGroup && groupKey !== undefined && (
                       <tr className="phase-hardware-group-heading" data-hardware-band={band}>
                         <td colSpan={columns.length + 1}>
-                          {str(r.group).trim() || "Ungrouped hardware"}
+                          <button type="button" className="hardware-group-toggle" aria-expanded={!collapsed} onClick={() => toggleHardwareGroup(groupKey)}>
+                            <ChevronRight size={14} aria-hidden="true" />
+                            {str(r.group).trim() || "Ungrouped hardware"}
+                          </button>
                         </td>
                       </tr>
                     )}
-                    <tr className={r.deleted ? "excluded" : ""} data-hardware-band={band}>
+                    {!collapsed && <tr className={r.deleted ? "excluded" : ""} data-hardware-band={band}>
                       {columns.map((c, i) => (
                         <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
                           {wideGrid && <span className="phase-cell-label">{c.label}</span>}
@@ -2144,7 +2173,7 @@ export default function Workspace() {
                           </div>
                         </td>
                       )}
-                    </tr>
+                    </tr>}
                   </Fragment>
                 );
               })}
