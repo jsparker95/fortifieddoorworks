@@ -18,7 +18,6 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   onApply: (phaseId: string, rows: Partial<Record<Kind, Row[]>>, onlyIfEmpty?: boolean) => boolean | void | Promise<boolean | void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const preview = useRef<HTMLDivElement>(null);
   const latestDocument = useRef(document);
   useEffect(() => { latestDocument.current = document; }, [document]);
   const [name, setName] = useState(document.file_name);
@@ -30,6 +29,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [description, setDescription] = useState(document.description || "");
   const [url, setUrl] = useState("");
+  // Native PDF viewers read the page fragment when a new embed loads.
   const [previewPage, setPreviewPage] = useState({ page: 1, request: 0 });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -39,6 +39,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   useEffect(() => { setDescription(document.description || ""); }, [document.description]);
   const extension = document.storage_path.split(".").pop()?.toLowerCase();
   const previewable = ["pdf", "png", "jpg", "jpeg", "txt"].includes(extension || "");
+  const previewUrl = extension === "pdf" && previewPage.request ? `${url}#page=${previewPage.page}` : url;
 
   useEffect(() => {
     const element = dialog.current;
@@ -107,11 +108,10 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   function showPdfPage(page: number) {
     if (!Number.isSafeInteger(page) || page < 1) return;
     setPreviewPage((previous) => ({ page, request: previous.request + 1 }));
-    preview.current?.scrollIntoView({ block: "nearest" });
+    dialog.current?.querySelector(".project-file-preview")?.scrollIntoView({ block: "nearest" });
   }
 
   const isPdf = extension === "pdf";
-  const previewUrl = isPdf && previewPage.request ? `${url}#page=${previewPage.page}` : url;
   const hasChanges = name.trim() !== document.file_name || description.trim() !== (document.description || "") ||
     folder !== (document.folder || "") || revision.trim() !== (document.revision_label || "");
   const linked = phases.some((item) => item.data.installerPlanPages?.some((shortcut) => shortcut.documentId === document.id));
@@ -124,9 +124,8 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
       </div>
     </header>
     <div className="project-file-view">
-      <div ref={preview} className="project-file-preview">
+      <div className="project-file-preview">
         {!url ? <p>{error ? "Preview could not be loaded. Close and reopen this file to try again." : "Loading file preview…"}</p> : previewable ?
-          // Native PDF viewers read the page fragment when a new embed loads.
           <iframe key={previewPage.request} title={`Preview of ${document.file_name}`} src={previewUrl} /> :
           <p>A preview is unavailable for this format. Open it in a new tab to view or download it.</p>}
       </div>
