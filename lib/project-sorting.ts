@@ -42,6 +42,38 @@ function projectSortValue(
   }
 }
 
+type FilterColumn = Exclude<ProjectSortColumnKey, "status">;
+export type ProjectColumnFilters = Partial<Record<FilterColumn, string>>;
+
+function projectFilterValue(
+  project: SortableProject,
+  key: FilterColumn,
+  contractors: ReadonlyMap<string, string>,
+): string {
+  const value = projectSortValue(project, key, contractors.get(project.contractor_id ?? "") ?? "");
+  return key === "progress" ? `${value}%` : String(value);
+}
+
+export function projectFilterOptions(
+  projects: readonly SortableProject[],
+  key: FilterColumn,
+  contractors: ReadonlyMap<string, string>,
+): string[] {
+  return [...new Set(projects.map((project) => projectFilterValue(project, key, contractors)))]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+}
+
+export function matchesProjectColumns(
+  project: SortableProject,
+  filters: ProjectColumnFilters,
+  contractors: ReadonlyMap<string, string>,
+): boolean {
+  return projectSortColumns.every(({ key }) =>
+    key === "status" || !filters[key] || projectFilterValue(project, key, contractors) === filters[key],
+  );
+}
+
 export function compareProjects(
   left: SortableProject,
   right: SortableProject,
