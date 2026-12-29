@@ -1,4 +1,4 @@
-export const settingsCategories = [
+const categories = [
   "Door brands",
   "Door materials",
   "Door cutsheets",
@@ -20,7 +20,11 @@ export const settingsCategories = [
   "AI Prompts",
 ] as const;
 
-export type SettingsCategory = (typeof settingsCategories)[number];
+export type SettingsCategory = (typeof categories)[number];
+
+export const settingsCategories: readonly SettingsCategory[] = [...categories].sort(
+  (a, b) => a.localeCompare(b, "en", { sensitivity: "base" }),
+);
 
 const categoryBySlug = new Map<string, SettingsCategory>(
   settingsCategories.map((category) => [
@@ -31,7 +35,7 @@ const categoryBySlug = new Map<string, SettingsCategory>(
 
 export function settingsCategoryFromSearch(search: string): SettingsCategory {
   const section = new URLSearchParams(search).get("section")?.toLowerCase();
-  return (section && categoryBySlug.get(section)) || settingsCategories[0];
+  return (section && categoryBySlug.get(section)) || "Door brands";
 }
 
 export function settingsSectionUrl(search: string, category: SettingsCategory): string {
