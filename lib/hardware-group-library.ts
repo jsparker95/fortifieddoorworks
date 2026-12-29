@@ -25,9 +25,9 @@ export const hardwareTemplateFields = [
   ["frameMod", "Frame modifications"], ["doorMod", "Door type"], ["doorPrep", "Door prep"],
 ] as const;
 
-type HardwareScheduleEvidence = {
-  hardwareGroups?: unknown[];
-  scheduleSearch?: { completed?: boolean; schedules?: { kind: string }[] };
+export type HardwareScheduleEvidence = {
+  hardwareGroups?: unknown[] | null;
+  scheduleSearch?: { completed?: boolean; schedules?: { kind: string }[] } | null;
 };
 
 export function canSuggestHardwareGroups(extractionComplete: boolean, evidence?: HardwareScheduleEvidence | null) {
@@ -44,7 +44,10 @@ const uses = [
 
 export function suggestHardwareGroups(groups: HardwareGroupTemplate[], opening?: Row) {
   if (!opening) return [];
-  const evidence = ` ${words([opening.room, opening.group, opening.notes, opening.scheduleNotes].join(" "))} `;
+  const group = String(opening.group ?? "");
+  const prefix = opening.sourceBuilding ? `${opening.sourceBuilding} / ` : "";
+  const requirement = prefix && group.startsWith(prefix) ? group.slice(prefix.length) : group;
+  const evidence = ` ${words([opening.room, requirement, opening.notes, opening.scheduleNotes].join(" "))} `;
   const tags = uses.filter(terms => terms.some(term => evidence.includes(` ${term} `)));
   if (!tags.length) return [];
   return groups.filter(group => group.active).map(group => {

@@ -71,7 +71,8 @@ import { Field, fields } from "@/lib/fields";
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { HardwareVeHelp } from "./hardware-ve-help";
 import { HardwareGroupSettings } from "./hardware-group-settings";
-import { HardwareGroupPicker, type AddHardwareGroup } from "./hardware-group-picker";
+import type { AddHardwareGroup } from "./hardware-group-picker";
+import { PhaseHardwareGroups } from "./phase-hardware-groups";
 import { addHardwareGroup, groupHardwareRows } from "@/lib/hardware-group-library";
 import { Editor } from "./editor";
 import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
@@ -625,6 +626,16 @@ export default function Workspace() {
   }
   function updateData(data: ProjectData) {
     if (active) update({ ...active, data: persistActivePhase(data) });
+  }
+  async function refreshExtractedProject(projectId: string, phaseId?: string) {
+    const before = activeRef.current;
+    if (dirtyRef.current || !before || before.id !== projectId) return;
+    const { data: fresh, error: refreshError } = await supabase.from("projects").select("*").eq("id", projectId).single();
+    if (refreshError) throw refreshError;
+    if (dirtyRef.current || activeRef.current !== before) return;
+    const normalized = normalizeProject(fresh as Project);
+    setProjects(items => items.map(item => item.id === projectId ? normalized : item));
+    setActive(phaseId ? selectPhase(normalized, phaseId) : normalized);
   }
   async function addLibraryGroupToPhase(phaseId: string, ...[template, groupId, openingId]: Parameters<AddHardwareGroup>) {
     const project = activeRef.current;
@@ -2858,17 +2869,7 @@ export default function Workspace() {
                   phases={active.data.phases || [activePhase(active.data)]}
                   activePhaseId={activePhase(active.data).id}
                   onAddHardwareGroup={addLibraryGroupToPhase}
-                  onProgressSaved={async () => {
-                    const projectId = active.id;
-                    const before = activeRef.current;
-                    if (dirtyRef.current || !before || before.id !== projectId) return;
-                    const { data: fresh, error: refreshError } = await supabase.from("projects").select("*").eq("id", projectId).single();
-                    if (refreshError) throw refreshError;
-                    if (dirtyRef.current || activeRef.current !== before) return;
-                    const normalized = normalizeProject(fresh as Project);
-                    setProjects(items => items.map(item => item.id === projectId ? normalized : item));
-                    setActive(normalized);
-                  }}
+                  onProgressSaved={() => refreshExtractedProject(active.id)}
                   onApply={async (phaseId, rows, onlyIfEmpty) => {
                     const data = persistActivePhase(active.data);
                     const targetPhase = (data.phases || []).find((phase) => phase.id === phaseId);
@@ -3041,11 +3042,10 @@ export default function Workspace() {
               {kindNames[section] && (
                 <section className="panel">
                   {section === "Hardware" && !demo && (
-                    <details className="hardware-group-chooser">
-                      <summary>Use a library group</summary>
-                      <HardwareGroupPicker key={activePhase(active.data).id} openings={active.data.openings}
-                        onAdd={(...args) => addLibraryGroupToPhase(activePhase(active.data).id, ...args)} />
-                    </details>
+                    <PhaseHardwareGroups key={`${active.id}:${activePhase(active.data).id}`}
+                      projectId={active.id} phaseId={activePhase(active.data).id} openings={active.data.openings}
+                      onAdd={(...args) => addLibraryGroupToPhase(activePhase(active.data).id, ...args)}
+                      onExtractionComplete={() => refreshExtractedProject(active.id, activePhase(active.data).id)} />
                   )}
                   {table(
                     section === "Hardware"
