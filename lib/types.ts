@@ -164,6 +164,9 @@ export type Contractor = {
   phone: string;
 };
 export type Catalog = {
+  accessory?: string;
+  type?: string;
+  prep?: string;
   created_at?: string | null;
   match_value?: string | null;
   brand_id?: string | null;

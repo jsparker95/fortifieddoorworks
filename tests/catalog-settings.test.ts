@@ -10,9 +10,10 @@ const rows = [
 ];
 
 test("hardware components put brand first and created before actions", () => {
-  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Document", "Description", "Created", "Actions"]);
+  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Document", "Description", "Accessory", "Type", "Prep", "Created", "Actions"]);
   assert.deepEqual(catalogColumns("Door cutsheets"), ["Value", "Created", "Brand", "Automatic match", "Description", "Document", "Actions"]);
   assert.deepEqual(catalogColumns("Door brands"), ["Value", "Created", "Description", "Actions"]);
+  assert.deepEqual(catalogColumns("Standard Hardware Group Categories"), ["Value", "Actions"]);
 });
 
 const hardwareBrands: Catalog[] = [
@@ -20,14 +21,14 @@ const hardwareBrands: Catalog[] = [
   { id: "z-brand", category: "Hardware brands", value: "Alpha", description: "" },
 ];
 const hardwareRows: Catalog[] = [
-  { id: "a", category: "Hardware components", value: "Closer", brand_id: "a-brand", description: "Surface mounted", document_path: "a.pdf", document_name: "Alpha.pdf", created_at: "2026-10-14T02:00:00Z" },
-  { id: "b", category: "Hardware components", value: "Hinge", brand_id: "z-brand", description: "Ball bearing", document_path: "b.pdf", document_name: "Zulu.pdf", created_at: "2025-12-12T14:00:00Z" },
+  { id: "a", category: "Hardware components", value: "Closer", brand_id: "a-brand", description: "Surface mounted", accessory: "Cover", type: "Closer", prep: "PA", document_path: "a.pdf", document_name: "Alpha.pdf", created_at: "2026-10-14T02:00:00Z" },
+  { id: "b", category: "Hardware components", value: "Hinge", brand_id: "z-brand", description: "Ball bearing", accessory: "Bearing", type: "Hinge", prep: "HD", document_path: "b.pdf", document_name: "Zulu.pdf", created_at: "2025-12-12T14:00:00Z" },
   { id: "c", category: "Hardware components", value: "Latch", description: "" },
 ];
 
 test("hardware column filters combine and match the brand name, filename, and displayed date", () => {
   const sort = { column: "Value", direction: "ascending" } as const;
-  const filters = { Brand: " ZULU ", Value: "close", Document: "ALPHA.pdf", Description: "mount", Created: "Oct 13, 2026" };
+  const filters = { Brand: " ZULU ", Value: "close", Document: "ALPHA.pdf", Description: "mount", Accessory: "cover", Type: "closer", Prep: "pa", Created: "Oct 13, 2026" };
   assert.deepEqual(filterAndSortHardwareComponents(hardwareRows, hardwareBrands, filters, sort).map((row) => row.id), ["a"]);
   for (const column of Object.keys(filters)) {
     assert.deepEqual(filterAndSortHardwareComponents(hardwareRows, hardwareBrands, { ...filters, [column]: "no match" }, sort), []);
@@ -41,6 +42,9 @@ test("each hardware data column sorts in both directions with missing values las
     Value: [["a", "b", "c"], ["c", "b", "a"]],
     Document: [["a", "b", "c"], ["b", "a", "c"]],
     Description: [["b", "a", "c"], ["a", "b", "c"]],
+    Accessory: [["b", "a", "c"], ["a", "b", "c"]],
+    Type: [["a", "b", "c"], ["b", "a", "c"]],
+    Prep: [["b", "a", "c"], ["a", "b", "c"]],
     Created: [["b", "a", "c"], ["a", "b", "c"]],
   };
   for (const column of Object.keys(expected) as HardwareComponentColumn[]) {
