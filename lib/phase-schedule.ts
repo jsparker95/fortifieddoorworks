@@ -1,4 +1,4 @@
-export const scheduledActivities = ["Production", "Delivery", "Installation", "Will Call"] as const;
+export const scheduledActivities = ["Production", "Delivery", "Installation", "Will Call", "Invoice Due", "Estimate Due"] as const;
 export type ScheduledActivity = (typeof scheduledActivities)[number];
 export type ScheduleEdge = "start" | "end";
 export type PhaseScheduleEvent = {

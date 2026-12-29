@@ -10,6 +10,11 @@ const existing: PhaseScheduleEvent = {
   notes: "",
 };
 
+test("invoice and estimate deadlines are valid scheduled activities", () => {
+  assert.equal(validScheduleEvent({ ...existing, activity: "Invoice Due", time: "" }), true);
+  assert.equal(validScheduleEvent({ ...existing, activity: "Estimate Due", time: "" }), true);
+});
+
 test("moving a legacy card keeps its time, notes, and ID", () => {
   const entry = { ...existing, notes: "Confirm the site contact" };
   assert.deepEqual(shiftScheduleEvent(entry, "2027-02-02"), {
