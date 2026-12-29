@@ -164,6 +164,8 @@ export type Contractor = {
   phone: string;
 };
 export type Catalog = {
+  is_standard?: boolean;
+  ai_generated?: boolean;
   accessory?: string;
   type?: string;
   prep?: string;

@@ -69,10 +69,10 @@ import {
   resolvePhaseForOpening,
   replacePhaseRow,
 } from "@/lib/phases";
+import { resolveHardwareCatalog } from "@/lib/drawing-takeoff/workspace-catalog";
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "@/lib/project-hardware-groups";
 import { duplicateProject } from "@/lib/duplicate-project";
-import { anchorOptions } from "@/lib/frame-anchors";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "@/lib/hardware-group-id";
@@ -342,6 +342,8 @@ export default function Workspace() {
   const groupCategorySettings = cat === standardHardwareGroupCategories;
   const groupSettings = cat === "Hardware Groups" || cat === "Standard Hardware Groups";
   const catalogAddLabel = groupCategorySettings ? "Add category" : cat === "Anchors" ? "Add anchor" : cat === "Mounting Methods" ? "Add mounting method" : "";
+  const [standardSaving, setStandardSaving] = useState(false);
+  const [showDeletedFrames, setShowDeletedFrames] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogSort, setCatalogSort] = useState<CatalogSort>("value");
   const [hardwareFilters, setHardwareFilters] = useState<HardwareComponentFilters>({});
@@ -536,8 +538,8 @@ export default function Workspace() {
     };
   }, [ready, demo]);
   const derived = useMemo(
-    () => (active ? derive(active.data) : null),
-    [active],
+    () => (active ? derive(active.data, catalogs) : null),
+    [active, catalogs],
   );
   const fulfillmentMode = active ? projectFulfillment(active.data) : undefined;
   const productionStages = fulfillmentMode ? visibleFulfillmentStages(fulfillmentMode) : [...stages];
@@ -550,10 +552,10 @@ export default function Workspace() {
   const productionProgress = fulfillmentMode
     ? (milestoneTotal ? Math.round(100 * modeProgress.reduce((sum, row) => sum + row.count, 0) / milestoneTotal) : 0)
     : (derived?.progress || 0);
-  const frameAnchorOptions = useMemo(() => anchorOptions(catalogs), [catalogs]);
+
   const scheduleRows = useMemo(
-    () => active && phaseDetail ? phaseScheduleRows(active.data, frameAnchorOptions) : null,
-    [active, phaseDetail, frameAnchorOptions],
+    () => active && phaseDetail ? phaseScheduleRows(active.data, catalogs) : null,
+    [active, phaseDetail, catalogs],
   );
   const groupScopes = useMemo(() => active
     ? hardwareGroupScopes(active.data, active.name, activePhase(active.data).name)
@@ -659,6 +661,9 @@ export default function Workspace() {
     if (dirtyRef.current || !before || before.id !== projectId) return;
     const { data: fresh, error: refreshError } = await supabase.from("projects").select("*").eq("id", projectId).single();
     if (refreshError) throw refreshError;
+    if (dirtyRef.current || activeRef.current !== before) return;
+    const updatedCatalogs = await readAll("catalogs", "id");
+    if (!updatedCatalogs.error) setCatalogs(updatedCatalogs.data as Catalog[]);
     if (dirtyRef.current || activeRef.current !== before) return;
     const normalized = normalizeProject(fresh as Project);
     setProjects(items => items.map(item => item.id === projectId ? normalized : item));
@@ -1189,6 +1194,7 @@ export default function Workspace() {
       return;
     }
     const nextRow: Row = { ...original, [columnKey]: value };
+    if (kind === "openings" && columnKey === "fire") nextRow.fireRating = value;
     if (kind === "hardware" && ["veSelected", "veBrand", "veComponent"].includes(columnKey) && nextRow.veSelected && (!nextRow.veBrand || !nextRow.veComponent)) {
       setError("Choose both an alternate brand and component before using alternate hardware.");
       return;
@@ -1745,6 +1751,26 @@ export default function Workspace() {
     setCatalogs((rows) => applyCatalogField(rows, id, field, value));
     return value;
   }
+  async function saveStandardAnchor(id: string, enabled: boolean) {
+    setStandardSaving(true);
+    setError("");
+    try {
+      if (!demo) {
+        const result = await supabase.rpc("set_standard_anchor", { anchor_id: id, enabled });
+        if (result.error) throw result.error;
+        const refreshed = await supabase.from("catalogs").select("*").eq("category", "Anchors");
+        if (refreshed.error) throw refreshed.error;
+        setCatalogs(rows => [...rows.filter(row => row.category !== "Anchors"), ...refreshed.data as Catalog[]]);
+      } else {
+        setCatalogs(rows => rows.map(row => row.category !== "Anchors" ? row
+          : { ...row, is_standard: row.id === id ? enabled : !enabled && row.is_standard }));
+      }
+    } catch (error) {
+      setError(message(error));
+    } finally {
+      setStandardSaving(false);
+    }
+  }
   function settingsEditor(
     type: "contractors" | "catalogs",
     row?: Contractor | Catalog,
@@ -2057,7 +2083,7 @@ export default function Workspace() {
       return true;
     };
     const filtered = rows.filter((r) =>
-      Object.values(r)
+      (!(framesGrid || doorsGrid) || !r.deleted || (framesGrid && showDeletedFrames)) && Object.values(r)
         .join(" ")
         .toLowerCase()
         .includes(tableQuery.toLowerCase()),
@@ -2082,22 +2108,23 @@ export default function Workspace() {
     });
     const renderCell = (row: Row, { key, label, calculated }: ScheduleColumn) => {
       const value = row[key];
-      const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
+      const fieldKey = kind === "hardware" && key === "selectedComponent" ? "componentSelection" : key;
+      const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === fieldKey) : undefined;
       const displayValue = key === "group" ? hardwareGroupLabel(value, groupScopes) : str(value);
       if (!kind || !field) {
         const text = typeof value === "boolean" ? (value ? "Yes" : "No") : displayValue;
         return text ? <span className="phase-cell-value" title={text}>{text}</span> : <span className="faint">—</span>;
       }
       const choices = optionsForCell(row, field);
-      if (framesGrid && field.catalogOnly && choices) {
-        const saved = str(sourceRows?.get(row.id)?.[key]).trim();
+      if ((framesGrid || fieldKey === "componentSelection") && field.catalogOnly && choices) {
+        const saved = str(framesGrid ? sourceRows?.get(row.id)?.[key] : row[fieldKey]).trim();
         const isAnchor = key === "anchor";
-        const automatic = !saved && displayValue ? `${displayValue} (auto)` : "Auto";
+        const automatic = displayValue && !saved ? `${displayValue} (auto)` : "Auto";
         const title = isAnchor && /^std$/i.test(displayValue) && row.depth
           ? `${displayValue} · Jamb depth ${row.depth}` : displayValue;
         return <select aria-label={`Edit ${label}`} title={title || undefined} value={saved} disabled={busy}
-          onChange={event => void saveGridCell(kind, row, key, event.target.value)}>
-          <option value="">{isAnchor ? automatic : "—"}</option>
+          onChange={event => void saveGridCell(kind, row, fieldKey, event.target.value)}>
+          <option value="">{isAnchor || fieldKey === "componentSelection" ? automatic : "—"}</option>
           {saved && !choices.includes(saved) && <option value={saved}>{saved}</option>}
           {choices.map(option => <option key={option} value={option}>{option}</option>)}
         </select>;
@@ -2154,6 +2181,7 @@ export default function Workspace() {
               {searchRows}
               <button className="button" onClick={() => rowEditor("openings")}><Plus size={16} /> Add opening</button>
               <OverflowActionsMenu label="Frame schedule actions" alignBelow actions={[
+                { name: showDeletedFrames ? "Hide deleted" : "Show deleted", icon: <Trash2 size={16} aria-hidden="true" />, onClick: () => setShowDeletedFrames(value => !value) },
                 { name: "CSV", icon: <Download size={16} aria-hidden="true" />, onClick: () => exportRows("openings") },
                 { name: "Paste rows", icon: <ClipboardPaste size={16} aria-hidden="true" />, onClick: () => bulk("openings") },
               ]} />
@@ -2942,7 +2970,7 @@ export default function Workspace() {
                       <thead>
                         <tr>
                           {settingsColumns.map((column) => {
-                            if (!isHardwareSettings || column === "Actions" || column === "Automatic match") {
+                            if (!isHardwareSettings || column === "Actions" || column === "Automatic match" || column === "Standard") {
                               return <th scope="col" key={column}>{groupCategorySettings && column === "Value" ? "Name" : column}</th>;
                             }
                             const columnTitle = column === "Value" ? "Part Number" : column;
@@ -2969,9 +2997,12 @@ export default function Workspace() {
                               onSave={(value) => saveCatalogField(c.id, key, value)} />
                           </td>;
                           const cells = {
-                            Accessory: componentCell("accessory", "Accessory"),
-                            Type: componentCell("type", "Type"),
-                            Prep: componentCell("prep", "Prep"),
+                            "Frame Ad": componentCell("accessory", "Frame Ad"),
+                            "Door Type": componentCell("type", "Door Type"),
+                            "Door Prep": componentCell("prep", "Door Prep"),
+                            Standard: <td key="Standard"><input type="checkbox" aria-label={`Standard anchor: ${c.value}`}
+                              checked={Boolean(c.is_standard)} disabled={standardSaving || c.is_standard}
+                              onChange={event => void saveStandardAnchor(c.id, event.target.checked)} /></td>,
                             Value: <td key="Value" className="strong">
                                 <SettingCell
                                   value={c.value}
@@ -2979,6 +3010,7 @@ export default function Workspace() {
                                   required
                                   onSave={(value) => saveCatalogField(c.id, "value", value)}
                                 />
+                                {c.ai_generated && <small className="row-source-badge">AI generated</small>}
                             </td>,
                             Created: <td key="Created" className="catalog-created-date">
                                 {catalogCreatedDate(c) === "Unknown"
@@ -3007,6 +3039,7 @@ export default function Workspace() {
                                 <button
                                   className="icon-button"
                                   aria-label={"Delete " + c.value}
+                                  disabled={Boolean(c.is_standard)}
                                   onClick={() => deleteSetting("catalogs", c)}
                                 >
                                   <Trash2 size={16} />
@@ -3103,6 +3136,19 @@ export default function Workspace() {
                     const targetPhase = (data.phases || []).find((phase) => phase.id === phaseId);
                     if (!targetPhase) throw new Error("The selected phase could not be found.");
                     if (onlyIfEmpty && phaseHasTakeoffData(targetPhase.data)) return false;
+                    if (!demo && rows.hardware?.some(row => !row.componentSelection && !row.sourceRequirement)) {
+                      const hardware = await resolveHardwareCatalog(supabase, rows.hardware.map(row => ({
+                        ...row, component: str(row.component), brand: str(row.brand), name: str(row.component),
+                        componentSelection: str(row.componentSelection),
+                        sourceRequirement: row.sourceRequirement === true,
+                      })), true);
+                      const refreshed = await readAll("catalogs", "id");
+                      if (!refreshed.error) setCatalogs(refreshed.data as Catalog[]);
+                      if (activeRef.current !== active) throw new Error("The project changed while loading hardware options. Apply the results again.");
+                      rows = { ...rows, hardware: hardware.map(({ catalogComponent, ...row }) => ({
+                        ...row, componentSelection: row.componentSelection || catalogComponent,
+                      })) };
+                    }
                     const assigned = applyHardwareGroupAliases(targetPhase.data, rows);
                     const phases = (data.phases || []).map((phase) => phase.id === phaseId ? {
                       ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(assigned).map(([kind, additions]) =>
@@ -3441,7 +3487,7 @@ export default function Workspace() {
                 />
                 <AnchorPackage
                   data={activePhase(active.data).data}
-                  anchorOptions={frameAnchorOptions}
+                  catalogs={catalogs}
                   onChange={(phaseData) => updateData({ ...active.data, ...phaseData })}
                 />
                 <InstallationEstimator

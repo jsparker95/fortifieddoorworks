@@ -3,9 +3,9 @@ import type { Catalog } from "./types";
 import { catalogBrandCategory, cutsheetMatchCategory, hasCatalogDocuments } from "./cutsheets";
 
 export const hardwareComponentFields = [
-  ["accessory", "Accessory"],
-  ["type", "Type"],
-  ["prep", "Prep"],
+  ["accessory", "Frame Ad"],
+  ["type", "Door Type"],
+  ["prep", "Door Prep"],
 ] as const;
 
 export type CatalogField = "value" | "description" | (typeof hardwareComponentFields)[number][0];
@@ -19,7 +19,7 @@ const hardwareComponentColumns = [
 export type HardwareComponentColumn = typeof hardwareComponentColumns[number];
 export type HardwareComponentFilters = Partial<Record<HardwareComponentColumn, string>>;
 export type HardwareComponentSort = { column: HardwareComponentColumn; direction: "ascending" | "descending" };
-type CatalogColumn = HardwareComponentColumn | "Automatic match" | "Actions";
+type CatalogColumn = HardwareComponentColumn | "Automatic match" | "Actions" | "Standard";
 
 export function catalogColumns(category: string): CatalogColumn[] {
   if (category === standardHardwareGroupCategories) return ["Value", "Actions"];
@@ -31,6 +31,7 @@ export function catalogColumns(category: string): CatalogColumn[] {
   if (catalogBrandCategory(category)) columns.push("Brand");
   if (cutsheetMatchCategory(category)) columns.push("Automatic match");
   columns.push("Description");
+  if (category === "Anchors") columns.push("Standard");
   if (hasCatalogDocuments(category)) columns.push("Document");
   columns.push("Actions");
   return columns;
@@ -94,9 +95,9 @@ export function filterAndSortHardwareComponents(rows: Catalog[], brands: Catalog
     Value: (row: Catalog) => row.value,
     Document: (row: Catalog) => row.document_path ? row.document_name || "View document" : "",
     Description: (row: Catalog) => row.description ?? "",
-    Accessory: (row: Catalog) => row.accessory ?? "",
-    Type: (row: Catalog) => row.type ?? "",
-    Prep: (row: Catalog) => row.prep ?? "",
+    "Frame Ad": (row: Catalog) => row.accessory ?? "",
+    "Door Type": (row: Catalog) => row.type ?? "",
+    "Door Prep": (row: Catalog) => row.prep ?? "",
     Created: catalogCreatedDate,
   };
   const emptyLabels: HardwareComponentFilters = { Brand: "Brand required", Document: "No document", Description: "—" };

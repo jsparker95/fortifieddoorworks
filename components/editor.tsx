@@ -11,12 +11,13 @@ function PlanSourceDetails({ source }: { source: Row }) {
   const profile = String(source.sourceCatalogCode || "");
   const diagram = String(source.sourceScheduleDoorType || "");
   const frameDepthReview = source.frameDepthReviewRequired === true && !source.size;
-  if (!source.sourceDocumentId || !(notes || leaves || diagram || source.layers || frameDepthReview || source.finishedThickness)) return null;
+  if (!source.sourceDocumentId || !(notes || leaves || diagram || source.layers || frameDepthReview || source.finishedThickness || source.sourceWallPage)) return null;
   const page = Number(source.sourcePage), schedule = Number(source.sourceSchedulePage);
   const facts = [
     ["Schedule profile", profile], ["Drawing door type", diagram],
     ["Door leaves", leaves], ["Width of each leaf", leafWidth || (Number(leaves) > 1 ? "Needs review" : "")],
     ["Finished wall thickness", String(source.finishedThickness || "")],
+    ["Wall tag source", source.sourceWallPage ? `PDF page ${source.sourceWallPage}` : ""],
   ].filter(([, value]) => value);
   return (
     <section className="plan-source-details" aria-label="From the plans">

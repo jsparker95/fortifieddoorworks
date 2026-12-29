@@ -1,5 +1,5 @@
-import { defaultFrameAnchors, frameAnchor } from "./frame-anchors";
-import { ProjectData, Row, stages } from "./types";
+import { frameAnchor, standardAnchor } from "./frame-anchors";
+import { Catalog, ProjectData, Row, stages } from "./types";
 export const str = (v: unknown) =>
   v === undefined || v === null ? "" : String(v);
 export const same = (a: unknown, b: unknown) =>
@@ -42,7 +42,7 @@ function hardwareGroups(rows: Row[]) {
 function selectedHardware(row: Row) {
   return {
     selectedBrand: row.veSelected ? row.veBrand : row.brand,
-    selectedComponent: row.veSelected ? row.veComponent : row.component,
+    selectedComponent: row.componentSelection || (row.veSelected ? row.veComponent : row.component),
   };
 }
 
@@ -75,16 +75,21 @@ function hardwareValues(rows: Row[], field: "frameMod" | "doorMod" | "doorPrep")
   return rows.filter((row) => row[field]).map((row) => str(row[field])).join(", ");
 }
 
+function hardwareComponentMap(catalogs: readonly Catalog[]) {
+  return new Map(catalogs.filter(row => row.category === "Hardware components").map(row => [key(row.value), row]));
+}
+
 function dimensions(opening: Row) {
   return str(opening.width).replaceAll("/", "") + str(opening.height).replaceAll("/", "");
 }
 
-function frameRow(opening: Row, wall: Row | undefined, hardware: Row[], anchors: readonly string[]): Row {
+function frameRow(opening: Row, wall: Row | undefined, hardware: Row[], standard: string, components: ReadonlyMap<string, Catalog>): Row {
   const depth = str(wall?.size);
-  const accessories = hardwareValues(hardware, "frameMod");
-  const mods = accessories ? accessories.replaceAll(",", "") + " " : "";
+  const accessories = hardware.map(row => components.get(key(selectedHardware(row).selectedComponent))?.accessory ?? (components.size ? "" : str(row.frameMod)))
+    .map(value => value.trim()).filter(Boolean).join(" ");
+  const mods = accessories ? accessories + " " : "";
   const partName = `${dimensions(opening)} ${depth} ${str(opening.handing)} ${mods}${str(opening.frameType)}`;
-  return { ...opening, ...frameAnchor(opening, wall, anchors), depth, accessories, partName };
+  return { ...opening, ...frameAnchor(opening, standard), depth, accessories, partName };
 }
 
 function doorRow(opening: Row, type: Row | undefined, hardware: Row[], material: string, fire: string): Row {
@@ -96,7 +101,9 @@ function doorRow(opening: Row, type: Row | undefined, hardware: Row[], material:
 }
 
 /** Schedule views mirror the editable phase records, including draft and excluded openings. */
-export function phaseScheduleRows(data: ProjectData, anchors: readonly string[] = defaultFrameAnchors) {
+export function phaseScheduleRows(data: ProjectData, catalogs: readonly Catalog[] = []) {
+  const standard = standardAnchor(catalogs);
+  const components = hardwareComponentMap(catalogs);
   const walls = definitions(data.walls);
   const types = definitions(data.doorTypes);
   const groups = hardwareGroups(data.hardware);
@@ -105,13 +112,15 @@ export function phaseScheduleRows(data: ProjectData, anchors: readonly string[] 
   for (const opening of data.openings) {
     const hardware = groups.get(key(opening.group)) || [];
     const type = types.get(key(opening.doorType));
-    frames.push(frameRow(opening, walls.get(key(opening.wall)), hardware, anchors));
+    frames.push(frameRow({ ...opening, fire: opening.fire || type?.fire || "" }, walls.get(key(opening.wall)), hardware, standard, components));
     doors.push(doorRow(opening, type, hardware, str(type?.material), str(type?.fire || opening.fire)));
   }
   return { frames, doors };
 }
 
-export function derive(data: ProjectData, anchorChoices: readonly string[] = defaultFrameAnchors) {
+export function derive(data: ProjectData, catalogs: readonly Catalog[] = []) {
+  const standard = standardAnchor(catalogs);
+  const components = hardwareComponentMap(catalogs);
   const openings = data.openings.filter(eligible);
   const openingKey = (row: Row) => key(row.sourceBuilding ? `${row.sourceBuilding}/${row.name}` : row.name);
   const reviewed = (row: Row) => row.reviewState !== "ai-draft";
@@ -127,11 +136,11 @@ export function derive(data: ProjectData, anchorChoices: readonly string[] = def
   const groups = hardwareGroups(reviewedHardware);
   const hardware = reviewedHardware.map((row) => hardwareWithQuantities(row, groupCounts));
   const frames = openings.map((opening) =>
-    frameRow(opening, walls.get(key(opening.wall)), groups.get(key(opening.group)) || [], anchorChoices),
+    frameRow({ ...opening, fire: opening.fire || types.get(key(opening.doorType))?.fire || "" }, walls.get(key(opening.wall)), groups.get(key(opening.group)) || [], standard, components),
   );
   const doors = frames.filter(openingHasDoor).map((opening) => {
     const type = types.get(key(opening.doorType));
-    const fire = opening.sourceDocumentId ? str(opening.fire) : str(type?.fire || opening.fire);
+    const fire = opening.sourceDocumentId ? str(opening.fire || type?.fire) : str(type?.fire || opening.fire);
     return doorRow(opening, type, groups.get(key(opening.group)) || [], str(opening.doorMaterial || type?.material), fire);
   });
   function group(items: Row[]) {
