@@ -28,6 +28,8 @@ test('hardware group headings retain numeric and alphanumeric IDs without matchi
  assert.ok(groundedScheduleKinds({...fixture(),text},[]).includes('hardware'),'literal groups survive an omitted visual category');
  assert.deepEqual(confirmedPageKinds(['hardware'],'Accessible coat hook and door hardware mounting heights'),[]);
  assert.deepEqual(confirmedPageKinds(['hardware'],'Hardware Schedule groups with hinges and locks'),['hardware']);
+ assert.deepEqual(confirmedPageKinds(['door','types','hardware'],"The page includes a DOOR SCHEDULE table with columns for mark, width, height, thickness, type, material, finish, glazing, fire rating, and hardware group. There are also DOOR TYPES and FRAME TYPES diagrams, and a DOOR HARDWARE legend."),['door','types']);
+ assert.deepEqual(confirmedPageKinds(['hardware'],'Door hardware groups list hinges, locksets, and quantities.'),['hardware']);
 });
 test('hardware columns preserve quantities, pairs, wrapped models, merged brand cells and unspecified manufacturers',()=>{
  const result=readHardwareTable(fixture())!;

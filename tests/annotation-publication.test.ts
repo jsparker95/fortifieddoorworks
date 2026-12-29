@@ -41,6 +41,10 @@ test('publication reuses a completed model response against the latest literal s
  const source=await readFile('lib/drawing-takeoff/job-publish.ts','utf8'),code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
  const appRequire=createRequire(import.meta.url),exports:Record<string,any>={};
  vm.runInNewContext(code,{exports,require:(name:string)=>name==='./job-store'?{loadJob:async()=>({db,job,document:{id:'doc'}}),listExtractionTasks:async()=>[task],readIndex:async()=>[],updateJob:async()=>{},PUBLICATION_VERSION:'test'}:appRequire(path.resolve('lib/drawing-takeoff',name))});
+ await exports.publishProgress('job',false,'walls');
+ assert.equal(project.data.phases[0].data.openings.length,0);
+ await exports.publishProgress('job',false,'openings');
+ assert.equal(project.data.phases[0].data.openings.length,1);
  await exports.publishProgress('job',true);
  const saved=project.data.phases[0].data.openings[0];assert.equal(saved.doorFinish,'F-NEW');assert.equal(saved.scheduleNotes,'Current printed pair note');assert.equal(saved.leafCount,'2');assert.equal(saved.leafWidth,'3/0');assert.equal(saved.qty,'1');assert.equal(saved.width,'6/0');
  assert.equal(task.input.inventory[0].doorFinish,'F-OLD');assert.equal(task.metrics.responseId,'retained-model-response');

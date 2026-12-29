@@ -74,7 +74,8 @@ export function locateScheduleTables(page: Pick<PageIndex, "boxes" | "width" | "
       if(label(box.text)==='HARDWARE')for(const [parent,field] of [['PANIC','_panic'],['FIREEXIT','_fireExit']] as const)if(band.some(b=>label(b.text)===parent&&Math.abs(cx(b)-cx(box))<25&&b.y<box.y))key=field;
       if (label(box.text) === "TYPE") {
         const parent = boxes.filter(b => /^(DOOR|FRAME)$/.test(label(b.text)) && Math.abs(cx(b) - cx(box)) < Math.max(box.width, 20) && box.y >= b.y && box.y - b.y < 35).sort((a, b) => box.y - a.y - (box.y - b.y))[0];
-        if (parent) key = label(parent.text) === "DOOR" ? "doorType" : "frameType";
+        const role = parent ? label(parent.text).toLowerCase() : parentRole(box);
+        if (role) key = role === "door" ? "doorType" : "frameType";
         else if (!columns.some(c => c.key === "doorType")) key = "doorType";
       }
       if (label(box.text) === "MATERIAL") key=materialKey(box);
