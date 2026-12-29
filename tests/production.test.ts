@@ -151,7 +151,7 @@ test("schedule rows use workbook lookups while production keeps opening-specific
 
   const schedule = phaseScheduleRows(data);
   assert.equal(schedule.frames[0].depth, "575");
-  assert.equal(schedule.frames[0].accessories, "EPT, Draft mod");
+  assert.equal(schedule.frames[0].accessories, "EPT Draft mod");
   assert.equal(schedule.doors[0].material, "PSWO Door");
   assert.equal(schedule.doors[0].fire, "45 Min");
   assert.equal(schedule.doors[0].window, "Lite");
@@ -295,19 +295,19 @@ test("Frames resolves catalog anchors and height quantities from the linked wall
     { ...frame, id: "cpd", frameType: "CPD", height: "8/0" },
     { ...frame, id: "manual", frameType: "PD", anchor: "BLT", anchorQty: 3 },
   ];
-  const catalog = ["STD", "SLV", "LAG", "BLT", "SLF", "Caps"];
+  const catalog = ["STD", "SLV", "LAG", "BLT", "SLF", "Caps"].map(value => ({ id: value, category: "Anchors", value, description: "", is_standard: value === "STD" }));
   const frames = phaseScheduleRows(data, catalog).frames;
   assert.deepEqual(frames.map(row => [row.anchor, row.anchorQty]), [
-    ["STD", 6], ["SLV", 6], ["LAG", 8], ["", ""], ["Caps", ""], ["BLT", 3],
+    ["STD", 6], ["STD", 6], ["STD", 8], ["STD", 8], ["STD", 8], ["BLT", 3],
   ]);
   assert.equal(frames[0].qty, "12 per source");
   assert.ok(derive(data, catalog).anchorTakeoff.some(row =>
-    row.name === "STD" && row.size === "5-3/4" && row.count === 6));
+    row.name === "STD" && row.size === "5-3/4" && row.count === 20));
   assert.ok(!derive(data, catalog).anchorTakeoff.some(row => row.name === "Caps"));
   assert.equal(phaseScheduleRows(data, []).frames[1].anchor, "");
-  data.walls[2].construction = "Stud";
-  assert.equal(phaseScheduleRows(data, catalog).frames[3].anchor, "LAG");
-  assert.equal(phaseScheduleRows(data, catalog).frames[3].anchorQty, "");
+  const changed = catalog.map(row => ({ ...row, is_standard: row.value === "LAG" }));
+  assert.equal(phaseScheduleRows(data, changed).frames[3].anchor, "LAG");
+  assert.equal(phaseScheduleRows(data, changed).frames[3].anchorQty, 8);
 });
 
 test("Frames uses the mounting method catalog and preserves saved notes", () => {
@@ -329,4 +329,19 @@ test("Frames uses the mounting method catalog and preserves saved notes", () => 
   const [scheduled] = phaseScheduleRows(updated).frames;
   assert.equal(scheduled.mountingMethod, "Catalog method");
   assert.equal(scheduled.notes, frame.notes);
+});
+
+test("Frame Ad uses the selected hardware catalog components and Frames inherits a missing rating", () => {
+  const data = sample();
+  data.openings[0].fire = "";
+  data.hardware[0].componentSelection = "Matching Hinge";
+  data.hardware.push({ id: "second", group: "1", component: "Closer" });
+  const catalogs = [
+    { id: "1", category: "Hardware components", value: "Matching Hinge", description: "", accessory: "EPT" },
+    { id: "2", category: "Hardware components", value: "Closer", description: "", accessory: "Reinforce" },
+  ];
+  const frame = phaseScheduleRows(data, catalogs).frames[0];
+  assert.equal(frame.accessories, "EPT Reinforce");
+  assert.equal(frame.fire, "45 Min");
+  assert.equal(hardwareReviewRows(data)[0].selectedComponent, "Matching Hinge");
 });

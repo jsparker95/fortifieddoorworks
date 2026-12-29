@@ -62,7 +62,9 @@ export function mapPhaseCandidate(
     ...stamp,
     name: stringValue(row.mark) || `Unmarked · p. ${sourcePage(row)}`,
     room: stringValue(row.room), width: stringValue(row.width), height: stringValue(row.height),
-    doorType: stringValue(row.doorType),
+    doorType: stringValue(row.doorType), brand: stringValue(row.frameBrand),
+    ...(row.handingVerified === true && row.handing ? { handing: stringValue(row.handing), handingEvidence: stringValue(row.handingEvidence) } : {}),
+    sourceWallPage: Number(row.wallSourcePage) || undefined,
     frameType: stringValue(row.frameType), wall: stringValue(row.wallType),
     group: stringValue(row.hardwareGroup), sourceHardwareGroup: stringValue(row.hardwareGroup),
     fire: stringValue(row.fireRating), fireRating: stringValue(row.fireRating),
@@ -88,7 +90,7 @@ export function mapPhaseCandidate(
   };
   return {
     ...stamp, group: stringValue(row.group), sourceHardwareGroup: stringValue(row.group),
-    component: stringValue(row.component || row.name),
+    component: stringValue(row.component || row.name), componentSelection: stringValue(row.catalogComponent),
     brand: stringValue(row.brand), qty: row.quantityKnown === false ? "" : Number(row.quantity) || 0,
     sourceHardwareLine: row.sourceHardwareLine === undefined ? undefined : stringValue(row.sourceHardwareLine),
     quantityKnown: row.quantityKnown !== false, sourceRequirement: row.sourceRequirement === true,
@@ -128,7 +130,7 @@ export function mergePhaseCandidateRows(existing: Row[], incoming: Row[]): Row[]
     )) : -1;
     if (index < 0) {
       next.push(candidate);
-    } else if (next[index].reviewState === "ai-draft" && !(candidate.sourcePlaceholder === true && next[index].sourcePlaceholder !== true)) {
+    } else if (!next[index].deleted && next[index].reviewState === "ai-draft" && !(candidate.sourcePlaceholder === true && next[index].sourcePlaceholder !== true)) {
       const manualHandFields=Object.fromEntries(['handing','hingeSide','swingDirection','handingEvidence'].filter(key=>!(key in candidate)&&key in next[index]).map(key=>[key,next[index][key]]));
       next[index] = { ...candidate, ...manualHandFields, id: next[index].id };
     }

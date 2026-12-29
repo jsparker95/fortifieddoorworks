@@ -53,7 +53,7 @@ export function mergeVisualScheduleRows<T extends {mark: string; sourcePage: num
   return [...grouped.values()].map(group => {
     const merged: Record<string, unknown> = { ...group[0] };
     const conflicts: string[] = [];
-    for (const key of ['width','height','doorType','frameType','doorMaterial','frameMaterial','doorThickness','hardwareGroup','fireRating','leafCount','leafWidth']) {
+    for (const key of ['width','height','doorType','frameType','frameBrand','handing','wallType','doorMaterial','frameMaterial','doorThickness','hardwareGroup','fireRating','leafCount','leafWidth']) {
       const values = [...new Set(group.map(row => String((row as Record<string, unknown>)[key] || '').trim()).filter(Boolean))];
       merged[key] = values.length === 1 ? values[0] : '';
       if (values.length > 1) conflicts.push(`${key}: ${values.join(' / ')}`);

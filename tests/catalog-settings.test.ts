@@ -10,7 +10,7 @@ const rows = [
 ];
 
 test("hardware components place description before document and created before actions", () => {
-  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Description", "Document", "Accessory", "Type", "Prep", "Created", "Actions"]);
+  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Description", "Document", "Frame Ad", "Door Type", "Door Prep", "Created", "Actions"]);
   assert.deepEqual(catalogColumns("Door cutsheets"), ["Value", "Created", "Brand", "Automatic match", "Description", "Document", "Actions"]);
   assert.deepEqual(catalogColumns("Door brands"), ["Value", "Created", "Description", "Actions"]);
   assert.deepEqual(catalogColumns("Standard Hardware Group Categories"), ["Value", "Actions"]);
@@ -28,7 +28,7 @@ const hardwareRows: Catalog[] = [
 
 test("hardware column filters combine and match the brand name, filename, and displayed date", () => {
   const sort = { column: "Value", direction: "ascending" } as const;
-  const filters = { Brand: " ZULU ", Value: "close", Document: "ALPHA.pdf", Description: "mount", Accessory: "cover", Type: "closer", Prep: "pa", Created: "Oct 13, 2026" };
+  const filters = { Brand: " ZULU ", Value: "close", Document: "ALPHA.pdf", Description: "mount", "Frame Ad": "cover", "Door Type": "closer", "Door Prep": "pa", Created: "Oct 13, 2026" };
   assert.deepEqual(filterAndSortHardwareComponents(hardwareRows, hardwareBrands, filters, sort).map((row) => row.id), ["a"]);
   for (const column of Object.keys(filters)) {
     assert.deepEqual(filterAndSortHardwareComponents(hardwareRows, hardwareBrands, { ...filters, [column]: "no match" }, sort), []);
@@ -42,9 +42,9 @@ test("each hardware data column sorts in both directions with missing values las
     Value: [["a", "b", "c"], ["c", "b", "a"]],
     Document: [["a", "b", "c"], ["b", "a", "c"]],
     Description: [["b", "a", "c"], ["a", "b", "c"]],
-    Accessory: [["b", "a", "c"], ["a", "b", "c"]],
-    Type: [["a", "b", "c"], ["b", "a", "c"]],
-    Prep: [["b", "a", "c"], ["a", "b", "c"]],
+    "Frame Ad": [["b", "a", "c"], ["a", "b", "c"]],
+    "Door Type": [["a", "b", "c"], ["b", "a", "c"]],
+    "Door Prep": [["b", "a", "c"], ["a", "b", "c"]],
     Created: [["b", "a", "c"], ["a", "b", "c"]],
   };
   for (const column of Object.keys(expected) as HardwareComponentColumn[]) {

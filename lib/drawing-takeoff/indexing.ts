@@ -226,9 +226,10 @@ export function referencedDoorTypes(openings: Array<Opening & {sourceBuilding?: 
   return [...groups.values()].map(rows => {
     const first=rows[0], building=first.sourceBuilding || '';
     const widths=new Set(rows.map(row=>row.width)), heights=new Set(rows.map(row=>row.height));
+    const ratings=new Set(rows.map(row=>row.fireRating.trim()).filter(Boolean));
     return {code:rawCode(first.doorType,building),description:'Type referenced in the door schedule; verify the type diagram.',
       material:first.doorMaterial || first.evidence.match(/\b(?:INSULATED HOLLOW METAL|HOLLOW METAL|SOLID CORE WOOD|ALUMINUM STOREFRONT|ALUMINUM|INSULATED STEEL)\b/i)?.[0] || '',
-      manufacturer:'',windowOrLouver:'',fireRating:'',width:widths.size===1?first.width:'',height:heights.size===1?first.height:'',
+      manufacturer:'',windowOrLouver:'',fireRating:ratings.size===1?[...ratings][0]:'',width:widths.size===1?first.width:'',height:heights.size===1?first.height:'',
       sourcePage:first.sourcePage,evidence:first.evidence,confidence:0.75,sourceBuilding:building,sourcePlaceholder:true};
   });
 }

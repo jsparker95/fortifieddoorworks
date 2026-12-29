@@ -45,6 +45,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     ];
   if (kind === "hardware")
     return [
+      { key: "componentSelection", label: "Selected Component", options: options("Hardware components"), catalogOnly: true },
       { key: "group", label: "Hardware group", required: true },
       { key: "installCategory", label: "Installation category", options: ["Lever / lock", "Closer", "Panic hardware", "Weatherstrip / sweep", "Kick plate", "Threshold / transition", "Other"] },
       { key: "brand", label: "Brand", options: options("Hardware brands") },

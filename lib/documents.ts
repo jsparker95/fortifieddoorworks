@@ -1,4 +1,3 @@
-import { anchorOptions } from "./frame-anchors";
 import { PDFDocument, StandardFonts, rgb, PDFFont, degrees } from "pdf-lib";
 import { canIssueCloseoutLetter, emptyCloseoutLetter, incompleteRoughOpenings, roughOpeningInches, roughOpeningRows } from "./contractor-documents";
 import { derive, str } from "./production";
@@ -417,7 +416,7 @@ export async function makeDocument(
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica),
     bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const d = derive(project.data, opts.catalogs && anchorOptions(opts.catalogs));
+  const d = derive(project.data, opts.catalogs);
   const phase = activePhase(project.data);
   const groupScopes = hardwareGroupScopes(project.data, project.name, phase.name);
   if (type === "Submittal") {
