@@ -347,6 +347,7 @@ export default function Workspace() {
   const [hardwareFilters, setHardwareFilters] = useState<HardwareComponentFilters>({});
   const [hardwareColumnSort, setHardwareColumnSort] = useState<HardwareComponentSort>({ column: "Value", direction: "ascending" });
   const isHardwareSettings = cat === "Hardware components";
+  const catalogValueLabel = groupCategorySettings ? "Category name" : isHardwareSettings ? "Part Number" : cat + " value";
   const hasHardwareFilters = Object.values(hardwareFilters).some((term) => term.trim());
   const settingsColumns = catalogColumns(cat);
   const settingsBrandCategory = catalogBrandCategory(cat);
@@ -2922,7 +2923,7 @@ export default function Workspace() {
                     {catalogAddLabel && <button type="button" className="button" onClick={() => settingsEditor("catalogs")}><Plus size={16} /> {catalogAddLabel}</button>}
                   </div>
                   <div className="hardware-settings-search">
-                    {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={`Search ${cat.toLowerCase()} by value or description`} placeholder="Search value or description…" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
+                    {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={isHardwareSettings ? "Search hardware components by part number or description" : `Search ${cat.toLowerCase()} by value or description`} placeholder={isHardwareSettings ? "Search part number or description…" : "Search value or description…"} value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
                     {!isHardwareSettings && !groupCategorySettings && <label className="catalog-sort">Sort by
                       <select value={catalogSort} onChange={(event) => setCatalogSort(event.target.value as CatalogSort)}>
                         <option value="value">Value: A–Z</option>
@@ -2944,15 +2945,16 @@ export default function Workspace() {
                             if (!isHardwareSettings || column === "Actions" || column === "Automatic match") {
                               return <th scope="col" key={column}>{groupCategorySettings && column === "Value" ? "Name" : column}</th>;
                             }
+                            const columnTitle = column === "Value" ? "Part Number" : column;
                             const direction = hardwareColumnSort.column === column ? hardwareColumnSort.direction : undefined;
                             const SortIcon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
                             return <th scope="col" key={column} aria-sort={direction} className="hardware-settings-column">
-                              <button type="button" className="project-sort" aria-label={`Sort by ${column}`} onClick={() => {
+                              <button type="button" className="project-sort" aria-label={`Sort by ${columnTitle}`} onClick={() => {
                                 setHardwareColumnSort((previous) => ({ column, direction: previous.column === column && previous.direction === "ascending" ? "descending" : "ascending" }));
                               }}>
-                                {column}<SortIcon size={14} aria-hidden="true" />
+                                {columnTitle}<SortIcon size={14} aria-hidden="true" />
                               </button>
-                              <input type="search" aria-label={`Filter by ${column}`} placeholder={column === "Created" ? "Date or Unknown" : `Filter ${column.toLowerCase()}`} value={hardwareFilters[column] ?? ""} onChange={(event) => {
+                              <input type="search" aria-label={`Filter by ${columnTitle}`} placeholder={column === "Created" ? "Date or Unknown" : `Filter ${columnTitle.toLowerCase()}`} value={hardwareFilters[column] ?? ""} onChange={(event) => {
                                 const value = event.target.value;
                                 setHardwareFilters((previous) => ({ ...previous, [column]: value }));
                               }} />
@@ -2973,7 +2975,7 @@ export default function Workspace() {
                             Value: <td key="Value" className="strong">
                                 <SettingCell
                                   value={c.value}
-                                  label={groupCategorySettings ? "Category name " + c.value : cat + " value " + c.value}
+                                  label={`${catalogValueLabel} ${c.value}`}
                                   required
                                   onSave={(value) => saveCatalogField(c.id, "value", value)}
                                 />

@@ -9,8 +9,8 @@ const rows = [
   { id: "b", category: "Windows", value: "Glass", description: "" },
 ];
 
-test("hardware components put brand first and created before actions", () => {
-  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Document", "Description", "Accessory", "Type", "Prep", "Created", "Actions"]);
+test("hardware components place description before document and created before actions", () => {
+  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Description", "Document", "Accessory", "Type", "Prep", "Created", "Actions"]);
   assert.deepEqual(catalogColumns("Door cutsheets"), ["Value", "Created", "Brand", "Automatic match", "Description", "Document", "Actions"]);
   assert.deepEqual(catalogColumns("Door brands"), ["Value", "Created", "Description", "Actions"]);
   assert.deepEqual(catalogColumns("Standard Hardware Group Categories"), ["Value", "Actions"]);

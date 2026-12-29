@@ -12,7 +12,7 @@ export type CatalogField = "value" | "description" | (typeof hardwareComponentFi
 export type CatalogSort = "value" | "newest" | "oldest";
 
 const hardwareComponentColumns = [
-  "Brand", "Value", "Document", "Description",
+  "Brand", "Value", "Description", "Document",
   ...hardwareComponentFields.map(([, label]) => label),
   "Created",
 ] as const;
