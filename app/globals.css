@@ -2608,6 +2608,7 @@ th,
 .project-file-dialog-heading { margin-bottom: 12px; }
 .project-file-dialog-heading h2 { font-size: 1.15rem; overflow-wrap: anywhere; }
 .project-file-view { display: grid; grid-template-columns: minmax(0, 1fr) clamp(315px, 28vw, 460px); gap: 14px; min-height: 0; }
+.project-file-view[data-sidebar-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
 .project-file-preview { height: 100%; min-height: 0; }
 .project-file-sidebar { overflow: auto; min-width: 0; padding-inline: 6px; }
 .project-file-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); background: white; position: sticky; top: 0; z-index: 1; }
@@ -2623,6 +2624,7 @@ th,
   .editor.project-file-dialog { width: calc(100vw - 12px); height: calc(100dvh - 12px); padding: 12px; }
   .project-file-view { display: block; overflow: auto; }
   .project-file-preview { height: 52dvh; margin-bottom: 10px; }
+  .project-file-view[data-sidebar-collapsed="true"] .project-file-preview { height: 100%; margin-bottom: 0; }
   .project-file-sidebar { overflow: visible; }
 }
 .content.phase-workspace-content { padding-block-start: 12px; container: phase-content / inline-size; }
