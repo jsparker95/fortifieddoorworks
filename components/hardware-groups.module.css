@@ -59,3 +59,61 @@
 .pickerResults { max-height: 18rem; overflow: auto; }
 .pickerResults th { position: sticky; top: 0; z-index: 1; }
 .quantity { width: 5.5rem; padding: 5px 8px; }
+
+.listSummary, .detailActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.listSummary {
+  justify-content: space-between;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.groupList { border: 1px solid var(--line); border-radius: 8px; }
+.groupTable { table-layout: fixed; min-width: 340px; }
+.groupTable > thead > tr > th:first-child { width: 52%; }
+.groupTable > thead > tr > th:last-child { width: 100px; }
+.groupTable > thead > tr > th, .groupTable > tbody > tr > td { padding: 8px 12px; }
+.groupTable > thead > tr > th { border-top: 0; }
+.groupTable > tbody > tr:last-child > td { border-bottom: 0; }
+.groupToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  font-weight: 650;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.groupToggle:hover { color: var(--accent); }
+.groupToggle svg { flex-shrink: 0; margin-top: 2px; }
+.groupToggle small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+.groupCategory {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.groupCount { text-align: right; font-variant-numeric: tabular-nums; }
+.openGroup > td, .componentMatch > td { background: var(--soft); }
+.groupDetail > td { background: var(--bg); }
+.detailPanel { min-width: 0; }
+.detailActions { margin-bottom: 8px; }
+.detailActions h3 { margin: 0 auto 0 0; font-size: 13px; }
+.detailPanel .componentTable { background: var(--surface); }
+.detailPanel .componentTable :is(th, td) { padding: 7px 10px; }
+.detailPanel .componentTable td:first-child { min-width: 155px; }
+.detailPanel .componentTable td:last-child { min-width: 105px; }
+.detailPanel .componentTable tr:last-child td { border-bottom: 0; }
+dialog.groupEditor { width: min(900px, calc(100vw - 32px)); }
