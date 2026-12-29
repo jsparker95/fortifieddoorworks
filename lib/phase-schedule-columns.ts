@@ -43,7 +43,7 @@ export const scheduleColumns: Record<Kind | "doors", ScheduleColumn[]> = {
     { key: "frameType", label: "Frame Type" },
     { key: "notes", label: "Notes" },
     { key: "anchor", label: "Anchor" },
-    { key: "qty", label: "Qty" },
+    { key: "anchorQty", label: "Anchor Qty" },
     { key: "pr", label: "P.R." },
     { key: "doorType", label: "Door Sch" },
     { key: "fire", label: "Fire Rating" },

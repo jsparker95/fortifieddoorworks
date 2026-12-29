@@ -1,3 +1,4 @@
+import { anchorOptions } from "./frame-anchors";
 import { PDFDocument, StandardFonts, rgb, PDFFont, degrees } from "pdf-lib";
 import { canIssueCloseoutLetter, emptyCloseoutLetter, incompleteRoughOpenings, roughOpeningInches, roughOpeningRows } from "./contractor-documents";
 import { derive, str } from "./production";
@@ -416,7 +417,7 @@ export async function makeDocument(
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica),
     bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const d = derive(project.data);
+  const d = derive(project.data, opts.catalogs && anchorOptions(opts.catalogs));
   const phase = activePhase(project.data);
   const groupScopes = hardwareGroupScopes(project.data, project.name, phase.name);
   if (type === "Submittal") {
@@ -451,7 +452,7 @@ export async function makeDocument(
         `Contractor: ${contractor || "-"}`,
         `Phase: ${phase.name}`,
         `Jobsite: ${project.jobsite || "-"}`,
-        ...d.anchorTakeoff.map((anchor) => `${anchor.count} x ${anchor.size} ${anchor.name}`),
+        ...d.anchorTakeoff.map((anchor) => `${anchor.count} x ${[anchor.size, anchor.name].filter(Boolean).join(" ")}`),
       ];
       const labelWidth = points(4);
       const contentWidth = labelWidth - 70;

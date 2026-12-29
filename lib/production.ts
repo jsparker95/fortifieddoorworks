@@ -1,3 +1,4 @@
+import { defaultFrameAnchors, frameAnchor } from "./frame-anchors";
 import { ProjectData, Row, stages } from "./types";
 export const str = (v: unknown) =>
   v === undefined || v === null ? "" : String(v);
@@ -78,12 +79,12 @@ function dimensions(opening: Row) {
   return str(opening.width).replaceAll("/", "") + str(opening.height).replaceAll("/", "");
 }
 
-function frameRow(opening: Row, wall: Row | undefined, hardware: Row[]): Row {
+function frameRow(opening: Row, wall: Row | undefined, hardware: Row[], anchors: readonly string[]): Row {
   const depth = str(wall?.size);
   const accessories = hardwareValues(hardware, "frameMod");
   const mods = accessories ? accessories.replaceAll(",", "") + " " : "";
   const partName = `${dimensions(opening)} ${depth} ${str(opening.handing)} ${mods}${str(opening.frameType)}`;
-  return { ...opening, depth, accessories, partName };
+  return { ...opening, ...frameAnchor(opening, wall, anchors), depth, accessories, partName };
 }
 
 function doorRow(opening: Row, type: Row | undefined, hardware: Row[], material: string, fire: string): Row {
@@ -95,7 +96,7 @@ function doorRow(opening: Row, type: Row | undefined, hardware: Row[], material:
 }
 
 /** Schedule views mirror the editable phase records, including draft and excluded openings. */
-export function phaseScheduleRows(data: ProjectData) {
+export function phaseScheduleRows(data: ProjectData, anchors: readonly string[] = defaultFrameAnchors) {
   const walls = definitions(data.walls);
   const types = definitions(data.doorTypes);
   const groups = hardwareGroups(data.hardware);
@@ -104,13 +105,13 @@ export function phaseScheduleRows(data: ProjectData) {
   for (const opening of data.openings) {
     const hardware = groups.get(key(opening.group)) || [];
     const type = types.get(key(opening.doorType));
-    frames.push(frameRow(opening, walls.get(key(opening.wall)), hardware));
+    frames.push(frameRow(opening, walls.get(key(opening.wall)), hardware, anchors));
     doors.push(doorRow(opening, type, hardware, str(type?.material), str(type?.fire || opening.fire)));
   }
   return { frames, doors };
 }
 
-export function derive(data: ProjectData) {
+export function derive(data: ProjectData, anchorChoices: readonly string[] = defaultFrameAnchors) {
   const openings = data.openings.filter(eligible);
   const openingKey = (row: Row) => key(row.sourceBuilding ? `${row.sourceBuilding}/${row.name}` : row.name);
   const reviewed = (row: Row) => row.reviewState !== "ai-draft";
@@ -126,7 +127,7 @@ export function derive(data: ProjectData) {
   const groups = hardwareGroups(reviewedHardware);
   const hardware = reviewedHardware.map((row) => hardwareWithQuantities(row, groupCounts));
   const frames = openings.map((opening) =>
-    frameRow(opening, walls.get(key(opening.wall)), groups.get(key(opening.group)) || []),
+    frameRow(opening, walls.get(key(opening.wall)), groups.get(key(opening.group)) || [], anchorChoices),
   );
   const doors = frames.filter(openingHasDoor).map((opening) => {
     const type = types.get(key(opening.doorType));
@@ -179,11 +180,10 @@ export function derive(data: ProjectData) {
   const doorTakeoff = group(doors.filter((o) => !same(o.doorType, "NA")));
   const anchors = new Map<string, { name: string; size: string; count: number }>();
   for (const frame of frames) {
-    const size = str(frame.depth) || "Size not set";
-    const frameType = str(frame.frameType);
-    const name = str(frame.anchor) || (/\bkd\b|knockdown/i.test(frameType) ? "Short lag" : "Wood stud anchor");
-    const heightFeet = Number.parseInt(str(frame.height).match(/^\s*(\d+)/)?.[1] || "7", 10);
-    const quantity = Number(frame.anchorQty || (heightFeet >= 8 ? 8 : 6));
+    const name = str(frame.anchor);
+    const quantity = Number(frame.anchorQty);
+    if (!name || !Number.isFinite(quantity) || quantity <= 0) continue;
+    const size = /^std$/i.test(name) ? str(frame.depth) || "Size not set" : "";
     const key = JSON.stringify([name.toLowerCase(), size.toLowerCase()]);
     const item = anchors.get(key) || { name, size, count: 0 };
     item.count += quantity;

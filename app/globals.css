@@ -2694,7 +2694,7 @@ th,
 .phase-schedule-table .inline-add-row input:not([type="checkbox"]) { height: auto; }
 .phase-schedule-table td input[type="checkbox"] { margin: 2px 0; }
 .phase-stacked-table th:is([data-column="width"], [data-column="height"], [data-column="depth"], [data-column="qty"], [data-column="pr"]) { width: 3.5%; }
-.phase-stacked-table th:is([data-column="deleted"], [data-column="fire"], [data-column="frameCount"], [data-column="lineQty"]) { width: 4.5%; }
+.phase-stacked-table th:is([data-column="anchorQty"], [data-column="deleted"], [data-column="fire"], [data-column="frameCount"], [data-column="lineQty"]) { width: 4.5%; }
 .phase-stacked-table th:is([data-column="frameType"], [data-column="partName"], [data-column="selectedComponent"], [data-column="component"], [data-column="veComponent"]) { width: 10%; }
 .phase-schedule-table th.schedule-row-actions { width: 58px; }
 .phase-schedule-table .phase-row-actions .icon-button { padding: 4px; }
