@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   ArrowUpRight,
   Search,
+  ListFilter,
   Plus,
   Settings,
   UsersRound,
@@ -114,6 +115,9 @@ import { getProfileDisplayName, isValidAvatarFile } from "@/lib/profile";
 import { settingsCategories, settingsCategoryFromSearch, settingsSectionUrl, type SettingsCategory } from "@/lib/settings-sections";
 import {
   compareProjects,
+  matchesProjectColumns,
+  projectFilterOptions,
+  type ProjectColumnFilters,
   projectSortColumns,
   type ProjectSortColumnKey,
   type ProjectSortKey,
@@ -309,8 +313,9 @@ export default function Workspace() {
     [section, setSection] = useState("Overview"),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState(""),
-    [substatusFilter, setSubstatusFilter] = useState(""),
-    [building, setBuilding] = useState("All buildings");
+    [substatusFilter, setSubstatusFilter] = useState("");
+  const [projectColumnFilters, setProjectColumnFilters] = useState<ProjectColumnFilters>({});
+  const [projectFiltersOpen, setProjectFiltersOpen] = useState(false);
   const [projectStatuses, setProjectStatuses] = useState(defaultProjectStatuses);
   const enabledStatuses = projectStatuses.filter((entry) => entry.enabled && !entry.parent_id);
   const defaultStatus = enabledStatuses.find((entry) => entry.id === "Planning")?.id || enabledStatuses[0]?.id || "";
@@ -612,17 +617,19 @@ export default function Workspace() {
     () => new Map(contractors.map((contractor) => [contractor.id, contractor.name])),
     [contractors],
   );
+  const projectFilterCount = Object.values(projectColumnFilters).filter(Boolean).length
+    + Number(Boolean(filter)) + Number(Boolean(substatusFilter));
   const visible = summaries.filter(
     (p) =>
       (filter ? p.status === filter : p.status !== "Archived") &&
       (!substatusFilter || p.substatus_id === substatusFilter) &&
-      (building === "All buildings" || p.building === building) &&
+      matchesProjectColumns(p, projectColumnFilters, contractorNames) &&
       [
         p.name,
         p.building,
         p.pm,
         p.jobsite,
-        contractors.find((c) => c.id === p.contractor_id)?.name,
+        p.contractor_id ? contractorNames.get(p.contractor_id) : undefined,
       ]
         .join(" ")
         .toLowerCase()
@@ -2647,7 +2654,7 @@ export default function Workspace() {
                 </button>
               </div>
               <section className="panel">
-                <div className="filters">
+                <div className="filters project-filter-toolbar">
                   <div className="search">
                     <Search size={18} />
                     <input
@@ -2657,32 +2664,64 @@ export default function Workspace() {
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </div>
-                  <select aria-label="Filter project status" value={filter} onChange={(event) => {
-                    setFilter(event.target.value); setSubstatusFilter("");
-                  }}>
-                    <option value="">All statuses</option>
-                    {enabledStatuses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                  </select>
-                  {!!filter && projectStatuses.some((entry) => entry.enabled && entry.parent_id === filter) &&
-                    <select aria-label="Filter project substatus" value={substatusFilter} onChange={(event) => setSubstatusFilter(event.target.value)}>
-                      <option value="">All substatuses</option>
-                      {projectStatuses.filter((entry) => entry.enabled && entry.parent_id === filter)
-                        .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                    </select>}
-                  <select
-                    aria-label="Filter building"
-                    value={building}
-                    onChange={(e) => setBuilding(e.target.value)}
+                  <button
+                    type="button"
+                    className={`project-filter-toggle${projectFilterCount ? " is-active" : ""}`}
+                    aria-expanded={projectFiltersOpen}
+                    aria-controls="project-column-filters"
+                    onClick={() => setProjectFiltersOpen((open) => !open)}
                   >
-                    {[
-                      "All buildings",
-                      ...new Set(
-                        projects.map((p) => p.building).filter(Boolean),
-                      ),
-                    ].map((v) => (
-                      <option key={v}>{v}</option>
+                    <ListFilter size={16} aria-hidden="true" />
+                    Filters
+                    {!!projectFilterCount && <span className="project-filter-count">{projectFilterCount}</span>}
+                  </button>
+                </div>
+                <div id="project-column-filters" className="project-column-filters" hidden={!projectFiltersOpen}>
+                  <div className="project-filter-fields">
+                    {projectSortColumns.map(({ label, key }) => key === "status" ? (
+                      <label key={key}>
+                        {label}
+                        <select value={filter} onChange={(event) => {
+                          setFilter(event.target.value);
+                          setSubstatusFilter("");
+                        }}>
+                          <option value="">All statuses</option>
+                          {enabledStatuses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                        </select>
+                      </label>
+                    ) : (
+                      <label key={key}>
+                        {label}
+                        <select value={projectColumnFilters[key] ?? ""} onChange={(event) => {
+                          const value = event.target.value;
+                          setProjectColumnFilters((current) => ({ ...current, [key]: value }));
+                        }}>
+                          <option value="">Any</option>
+                          {projectFilterOptions(summaries, key, contractorNames).map((option) => (
+                            <option key={option} value={option}>{option}</option>
+                          ))}
+                        </select>
+                      </label>
                     ))}
-                  </select>
+                    {!!filter && projectStatuses.some((entry) => entry.enabled && entry.parent_id === filter) && (
+                      <label>
+                        Substatus
+                        <select value={substatusFilter} onChange={(event) => setSubstatusFilter(event.target.value)}>
+                          <option value="">All substatuses</option>
+                          {projectStatuses.filter((entry) => entry.enabled && entry.parent_id === filter)
+                            .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                  <div className="project-filter-footer">
+                    <span role="status">{visible.length} {visible.length === 1 ? "project" : "projects"} shown</span>
+                    <button type="button" className="project-filter-clear" disabled={!projectFilterCount} onClick={() => {
+                      setProjectColumnFilters({});
+                      setFilter("");
+                      setSubstatusFilter("");
+                    }}>Clear filters</button>
+                  </div>
                 </div>
                 <div className="project-table-head" aria-label="Project columns">
                   <span aria-hidden="true" />
@@ -2705,7 +2744,7 @@ export default function Workspace() {
                         <h3>{p.name}</h3>
                       </div>
                       <span className="project-meta-cell">{p.building || "Independent project"}</span>
-                      <span className="project-meta-cell">{contractors.find((c) => c.id === p.contractor_id)?.name || "Not assigned"}</span>
+                      <span className="project-meta-cell">{(p.contractor_id && contractorNames.get(p.contractor_id)) || "Not assigned"}</span>
                       <span className="project-meta-cell">{p.pm || "Not assigned"}</span>
                       <span
                         className={

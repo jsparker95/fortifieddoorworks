@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   compareProjects,
+  matchesProjectColumns,
+  projectFilterOptions,
   projectSortColumns,
   type ProjectSortColumnKey,
   type SortableProject,
@@ -96,4 +98,33 @@ test("every displayed project column sorts by its displayed values ascending and
       `${key} descending`,
     );
   }
+});
+
+test("project filter options use displayed values and put numbers in numeric order", () => {
+  assert.deepEqual(projectFilterOptions(rows, "name", contractors), ["Alpha project", "Independent project", "Zulu project"]);
+  assert.deepEqual(projectFilterOptions(rows, "building", contractors), ["DWORQ", "Independent project", rows[0].building]);
+  assert.deepEqual(projectFilterOptions(rows, "contractor", contractors), ["Able Construction", "Not assigned", "Zeta Builders"]);
+  assert.deepEqual(projectFilterOptions(rows, "pm", contractors), ["Ada", "Not assigned", "Zelda"]);
+  assert.deepEqual(projectFilterOptions(rows, "openings", contractors), ["1", "3", "12"]);
+  assert.deepEqual(projectFilterOptions(rows, "progress", contractors), ["0%", "33%", "100%"]);
+});
+
+test("project filters combine exact selections, including unassigned fields and zero progress", () => {
+  assert.deepEqual(rows.filter((row) => matchesProjectColumns(row, {
+    name: "Independent project",
+    building: "Independent project",
+    contractor: "Not assigned",
+    pm: "Not assigned",
+    openings: "3",
+    progress: "33%",
+  }, contractors)), [rows[1]]);
+  assert.deepEqual(rows.filter((row) => matchesProjectColumns(row, {
+    contractor: "Able Construction",
+    progress: "0%",
+    openings: "",
+  }, contractors)), [rows[2]]);
+  assert.equal(rows.some((row) => matchesProjectColumns(row, {
+    openings: "1",
+    progress: "100%",
+  }, contractors)), false);
 });
