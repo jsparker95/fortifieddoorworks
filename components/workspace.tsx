@@ -3095,7 +3095,7 @@ export default function Workspace() {
                   )}
                   {table(
                     section === "Hardware"
-                      ? hardwareReviewRows(active.data, derived.hardware)
+                      ? hardwareReviewRows(active.data)
                       : active.data[kindNames[section]],
                     scheduleColumns[kindNames[section]],
                     kindNames[section],

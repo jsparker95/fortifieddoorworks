@@ -9,13 +9,6 @@ export const openingHasDoor = (row: Row) => {
   return Boolean(type) || !/^(?:co|cased open(?:ing)?|window(?: frame)?|borrowed lite)$/i.test(str(row.frameType).trim());
 };
 export const eligible = (r: Row) => !r.deleted && r.reviewState !== "ai-draft" && !!str(r.name).trim();
-/** The Hardware tab includes drafts for review; production totals still use derive(). */
-export function hardwareReviewRows(data: Pick<ProjectData, "hardware">, computedHardware: Row[]): Row[] {
-  const drafts = data.hardware
-    .filter((row) => row.reviewState === "ai-draft")
-    .map((row) => ({ ...row, ...selectedHardware(row) }));
-  return [...computedHardware, ...drafts];
-}
 /** Review counts include saved drafts even though production totals exclude them. */
 export function phaseReviewCounts(data: ProjectData) {
   const kinds = ["openings", "walls", "doorTypes", "hardware"] as const;
@@ -50,6 +43,31 @@ function selectedHardware(row: Row) {
     selectedBrand: row.veSelected ? row.veBrand : row.brand,
     selectedComponent: row.veSelected ? row.veComponent : row.component,
   };
+}
+
+function hardwareWithQuantities(
+  row: Row,
+  groupCounts: ReadonlyMap<string, number>,
+): Row & ReturnType<typeof selectedHardware> & { frameCount: number; lineQty: number } {
+  const frameCount = groupCounts.get(key(row.group)) || 0;
+  return { ...row, ...selectedHardware(row), frameCount, lineQty: frameCount * Number(row.qty || 0) };
+}
+
+/** Count matching Frames tab rows for review, including frames still in draft. */
+export function hardwareReviewRows(data: Pick<ProjectData, "hardware" | "openings">): Row[] {
+  const groupCounts = new Map<string, number>();
+  for (const frame of data.openings) {
+    if (frame.deleted) continue;
+    const group = key(frame.group);
+    groupCounts.set(group, (groupCounts.get(group) || 0) + 1);
+  }
+  const reviewed: Row[] = [];
+  const drafts: Row[] = [];
+  for (const row of data.hardware) {
+    const rows = row.reviewState === "ai-draft" ? drafts : reviewed;
+    rows.push(hardwareWithQuantities(row, groupCounts));
+  }
+  return [...reviewed, ...drafts];
 }
 
 function hardwareValues(rows: Row[], field: "frameMod" | "doorMod" | "doorPrep") {
@@ -106,10 +124,7 @@ export function derive(data: ProjectData) {
   }
   const reviewedHardware = data.hardware.filter(reviewed);
   const groups = hardwareGroups(reviewedHardware);
-  const hardware = reviewedHardware.map<Row & ReturnType<typeof selectedHardware> & { frameCount: number; lineQty: number }>((row) => {
-    const count = groupCounts.get(key(row.group)) || 0;
-    return { ...row, ...selectedHardware(row), frameCount: count, lineQty: count * Number(row.qty || 0) };
-  });
+  const hardware = reviewedHardware.map((row) => hardwareWithQuantities(row, groupCounts));
   const frames = openings.map((opening) =>
     frameRow(opening, walls.get(key(opening.wall)), groups.get(key(opening.group)) || []),
   );
