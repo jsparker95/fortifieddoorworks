@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useRef, type FocusEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, useRef, type FocusEvent } from "react";
 import Image from "next/image";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import {
@@ -29,6 +29,7 @@ import {
   Layers,
   Camera,
   FileText,
+  Sparkles,
   X,
   Menu,
 } from "lucide-react";
@@ -2063,7 +2064,7 @@ export default function Workspace() {
           label={framesGrid ? "Frame schedule" : `${section} schedule`}
         >
           {(visibleRows) => <>
-          <table className={`record-entry-table compact-record-table phase-schedule-table${wideGrid ? " phase-stacked-table" : ""}`}>
+          <table className={`record-entry-table compact-record-table phase-schedule-table${wideGrid ? " phase-stacked-table" : ""}${kind === "hardware" ? " phase-hardware-table" : ""}`}>
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -2083,54 +2084,70 @@ export default function Workspace() {
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map(({ row: r, band, startsGroup }) => (
-                <tr key={r.id} className={r.deleted ? "excluded" : ""} data-hardware-band={band} data-hardware-group-start={startsGroup || undefined}>
-                  {columns.map((c, i) => (
-                    <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
-                      {wideGrid && <span className="phase-cell-label">{c.label}</span>}
-                      <div className="phase-cell-content">
-                        {renderCell(r, c)}
-                        {i === 0 && r.reviewState === "ai-draft" && <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>}
-                      </div>
-                    </td>
-                  ))}
-                  {doorsGrid && <td className="phase-row-actions"><button className="icon-button" aria-label={`Edit door ${r.name}`}
-                    onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
-                  {kind && (
-                    <td className="phase-row-actions">
-                      <div className="row-actions">
-                        {r.reviewState === "ai-draft" && <button type="button" className="icon-button phase-review-action" aria-label="Mark reviewed" title="Mark reviewed" disabled={busy} onClick={() => void markCandidateReviewed(kind, r)}><Check size={14} /></button>}
-                        <button
-                          className="icon-button"
-                          aria-label={
-                            "Edit " + (r.name || r.component || "row")
-                          }
-                          onClick={() => rowEditor(kind, sourceRows?.get(r.id) || r)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          aria-label={
-                            kind === "openings"
-                              ? r.deleted
-                                ? "Restore opening"
-                                : "Exclude opening"
-                              : "Remove row"
-                          }
-                          onClick={() => removeRow(kind, r)}
-                        >
-                          {r.deleted ? (
-                            <Plus size={15} />
-                          ) : (
-                            <Trash2 size={15} />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
+              {visibleRows.map(({ row: r, band, startsGroup }) => {
+                const draftLabel = r.sourcePage ? `AI draft, PDF page ${r.sourcePage}` : "AI draft";
+                return (
+                  <Fragment key={r.id}>
+                    {startsGroup && (
+                      <tr className="phase-hardware-group-heading" data-hardware-band={band}>
+                        <td colSpan={columns.length + 1}>
+                          {str(r.group).trim() || "Ungrouped hardware"}
+                        </td>
+                      </tr>
+                    )}
+                    <tr className={r.deleted ? "excluded" : ""} data-hardware-band={band}>
+                      {columns.map((c, i) => (
+                        <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
+                          {wideGrid && <span className="phase-cell-label">{c.label}</span>}
+                          <div className={kind === "hardware" && i === 0 ? "phase-cell-content hardware-brand-content" : "phase-cell-content"}>
+                            {renderCell(r, c)}
+                            {i === 0 && r.reviewState === "ai-draft" && (kind === "hardware"
+                              ? <span className="hardware-draft-icon" role="img" aria-label={draftLabel} title={draftLabel}>
+                                  <Sparkles size={12} aria-hidden="true" />
+                                </span>
+                              : <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>)}
+                          </div>
+                        </td>
+                      ))}
+                      {doorsGrid && <td className="phase-row-actions"><button className="icon-button" aria-label={`Edit door ${r.name}`}
+                        onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
+                      {kind && (
+                        <td className="phase-row-actions">
+                          <div className="row-actions">
+                            {r.reviewState === "ai-draft" && <button type="button" className="icon-button phase-review-action" aria-label="Mark reviewed" title="Mark reviewed" disabled={busy} onClick={() => void markCandidateReviewed(kind, r)}><Check size={14} /></button>}
+                            <button
+                              className="icon-button"
+                              aria-label={
+                                "Edit " + (r.name || r.component || "row")
+                              }
+                              onClick={() => rowEditor(kind, sourceRows?.get(r.id) || r)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="icon-button"
+                              aria-label={
+                                kind === "openings"
+                                  ? r.deleted
+                                    ? "Restore opening"
+                                    : "Exclude opening"
+                                  : "Remove row"
+                              }
+                              onClick={() => removeRow(kind, r)}
+                            >
+                              {r.deleted ? (
+                                <Plus size={15} />
+                              ) : (
+                                <Trash2 size={15} />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  </Fragment>
+                );
+              })}
               {kind && kind !== "hardware" && draft && (
                 <tr className="inline-add-row" aria-label="New row">
                   {columns.map((column, index) => {
