@@ -21,6 +21,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   onChange: (projectId: string, phaseId: string, event: PhaseScheduleEvent, remove?: boolean) => Promise<void>;
 }) {
   const [month, setMonth] = useState(() => new Date());
+  const [visibleActivities, setVisibleActivities] = useState<readonly ScheduledActivity[]>(scheduledActivities);
   const [selection, setSelection] = useState<CalendarEntry | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -50,7 +51,7 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
   const weekCount = Math.ceil((firstWeekOffset + last.getDate()) / 7);
   const previewEntry = dragPreview?.target?.entry;
   const monthEntries = candidates.flatMap(({ events, ...context }) => events
-    .filter((event) => event.date <= lastDay && (event.endDate ?? event.date) >= firstDay)
+    .filter((event) => visibleActivities.includes(event.activity) && event.date <= lastDay && (event.endDate ?? event.date) >= firstDay)
     .map((event) => ({ ...event, ...context })));
   function move(delta: number) { setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1)); }
   function add(date = dateKey(new Date())) {
@@ -147,6 +148,18 @@ export function PhaseCalendar({ projects, projectId, phaseId, editable, onChange
         <button type="button" className="icon-button" aria-label="Next month" onClick={() => move(1)}><ChevronRight size={18} /></button>
         {editable && <button type="button" className="button" disabled={!candidates.length} onClick={() => add(dateKey(month))}>Schedule work</button>}
       </div>
+    </div>
+    <div className="calendar-activity-filters" role="group" aria-label="Filter by activity">
+      <span>Activities</span>
+      {scheduledActivities.map((activity) => (
+        <label className="calendar-activity-filter" data-activity={activity} key={activity}>
+          <input type="checkbox" checked={visibleActivities.includes(activity)} onChange={(event) => {
+            const checked = event.currentTarget.checked;
+            setVisibleActivities((visible) => checked ? [...visible, activity] : visible.filter((item) => item !== activity));
+          }} />
+          {activity}
+        </label>
+      ))}
     </div>
     {selection && <dialog ref={dialog} className="editor" aria-labelledby={dialogTitleId}
       onCancel={(event) => {

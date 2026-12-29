@@ -2783,6 +2783,11 @@ th,
 .dashboard-detail-panel li { padding-block: 3px; }
 
 .phase-calendar { margin-block: 12px; padding: 16px; }
+.calendar-activity-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 12px; color: var(--muted); font-size: .8125rem; }
+.calendar-activity-filters > span { font-weight: 600; margin-inline-end: 4px; }
+.calendar-activity-filter { flex-direction: row; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; color: var(--ink); }
+.calendar-activity-filter:has(input:checked) { background: var(--calendar-event-bg); color: var(--calendar-event-ink); border-color: transparent; }
+.calendar-activity-filter input[type="checkbox"] { margin: 0; accent-color: var(--calendar-event-ink); }
 .phase-calendar-grid { min-width: 630px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
 .calendar-weekdays, .calendar-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .calendar-week { position: relative; min-height: 70px; }
@@ -2790,10 +2795,10 @@ th,
 .calendar-weekday { text-align: center; color: var(--muted); }
 .calendar-day { grid-row: 1 / -1; position: relative; }
 .calendar-event { position: relative; display: grid; align-content: start; gap: 1px; min-width: 0; text-align: start; text-wrap: pretty; overflow-wrap: anywhere; background: var(--calendar-event-bg, var(--soft)); font: inherit; font-size: .75rem; color: var(--calendar-event-ink, var(--ink)); border: 0; border-radius: 4px; padding: 5px; margin: 2px 5px; }
-.calendar-event[data-activity="Production"] { --calendar-event-bg: #ffe0c2; --calendar-event-ink: #78340e; }
-.calendar-event[data-activity="Delivery"] { --calendar-event-bg: #d9eaff; --calendar-event-ink: #194a7a; }
-.calendar-event[data-activity="Installation"] { --calendar-event-bg: #d3f0df; --calendar-event-ink: #1c5035; }
-.calendar-event[data-activity="Will Call"] { --calendar-event-bg: #ebdfff; --calendar-event-ink: #513073; }
+.phase-calendar [data-activity="Production"] { --calendar-event-bg: #ffe0c2; --calendar-event-ink: #78340e; }
+.phase-calendar [data-activity="Delivery"] { --calendar-event-bg: #d9eaff; --calendar-event-ink: #194a7a; }
+.phase-calendar [data-activity="Installation"] { --calendar-event-bg: #d3f0df; --calendar-event-ink: #1c5035; }
+.phase-calendar [data-activity="Will Call"] { --calendar-event-bg: #ebdfff; --calendar-event-ink: #513073; }
 .calendar-event-span { overflow: hidden; padding: 4px 0; }
 .calendar-event-span > * { overflow: hidden; padding-inline: 5px; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-event:focus-visible { z-index: 1; outline-offset: -2px; }
