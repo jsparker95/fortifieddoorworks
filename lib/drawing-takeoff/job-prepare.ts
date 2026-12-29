@@ -261,7 +261,14 @@ export async function finishPreparation(jobId: string, vectorWarnings: string[],
     await addTasks(jobId,hardwareContinuationTasks(tasks));
     tasks=(await listExtractionTasks(db,jobId)).filter(task=>!task.result?.supersededBy&&taskMatchesFindings(task,job.analysis?.relevantPages));
   }
-  const order = ["walls", "types", "hardware", "doors", "plan"];
+  const stages = [
+    { taskKind: "walls", phaseKind: "walls" },
+    { taskKind: "types", phaseKind: "doorTypes" },
+    { taskKind: "hardware", phaseKind: "hardware" },
+    { taskKind: "doors", phaseKind: "openings" },
+    { taskKind: "plan", phaseKind: "openings" },
+  ] as const;
+  const order: string[] = stages.map(stage => stage.taskKind);
   tasks.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   const pending = tasks.filter(task => task.status !== "complete" && (!schedulesOnly || task.kind !== "plan"));
   const ids = taskIdsWithinBudget(tasks.filter(task => !schedulesOnly || task.kind !== "plan"), new Map(pending.map(task => [task.task_key, task.id])), paidLimit);
@@ -271,5 +278,11 @@ export async function finishPreparation(jobId: string, vectorWarnings: string[],
     uncertainties: [...vectorWarnings, ...(pending.length > ids.length ? [`${pending.length - ids.length} paid extraction sections remain at the per-run model-call limit.`] : [])] },
     progress: { ...job.progress, totalTasks: tasks.length, completedTasks: tasks.filter(task => task.status === "complete").length, skippedTasks: preparationFailures,
       message: `Preparation complete. Processing ${ids.length} sections. Native sections do not use AI credits.` } });
-  return { batches: order.map((kind) => tasks.filter((task) => task.kind === kind && selectedIds.has(task.id)).map((task) => task.id)), paidTasks };
+  return {
+    batches: stages.map(({ taskKind, phaseKind }) => ({
+      phaseKind,
+      taskIds: tasks.filter(task => task.kind === taskKind && selectedIds.has(task.id)).map(task => task.id),
+    })),
+    paidTasks,
+  };
 }

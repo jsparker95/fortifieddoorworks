@@ -100,7 +100,8 @@ test('native partition preparation and extraction complete without calling a mod
   assert.equal(tasks[0].input.wallTableArtifact, 'root/partition-table-5-v1.json');
   assert.ok(refreshed.some(value => value.input?.wallTableArtifact === tasks[0].input.wallTableArtifact));
   const selected = await preparation.finishPreparation('job', [], 0, true, 0);
-  assert.equal(selected.batches[0].join(','), tasks[0].task_key);
+  assert.equal(selected.batches[0].phaseKind, 'walls');
+  assert.equal(selected.batches[0].taskIds.join(','), tasks[0].task_key);
   assert.equal(selected.paidTasks, 0);
   let modelCalls = 0, completed: any;
   const task = { ...tasks[0], id: 'native', job_id: 'job', status: 'pending', attempts: 0, metrics: { responseId: 'retained-old-call', gatewayCostUsd: '.01' } };

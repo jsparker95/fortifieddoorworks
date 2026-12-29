@@ -22,7 +22,7 @@ import type { Kind, ProjectPhase } from "../types";
 import {catalogOpeningKey} from './annotation-candidates';
 import {printedReviewCandidates} from './printed-review-candidates';
 
-export async function publishProgress(jobId: string, final = false) {
+export async function publishProgress(jobId: string, final = false, phaseKind?: Kind) {
   const { db, job, document } = await loadJob(jobId);
   const recordedTasks=await listExtractionTasks(db,jobId);
   const excludedTasks=recordedTasks.filter(task=>!taskMatchesFindings(task,job.analysis?.relevantPages));
@@ -177,7 +177,7 @@ export async function publishProgress(jobId: string, final = false) {
     annotationOpeningCandidates:handedReviewLabels,
     relevantPages: job.analysis?.relevantPages || [],
     uncertainties: [...new Set(uncertainties)], suppressedDuplicateDoorSymbols: detected.suppressed.length,
-    serverImported: !plan && job.import_enabled, extractionProgress: { completed, failed, pending, total: tasks.length },
+    serverImported: !plan && job.import_enabled && (final || !!phaseKind), extractionProgress: { completed, failed, pending, total: tasks.length },
   };
   // Resolve references within a building, so identical type/set codes in separate
   // buildings cannot silently point at one another.
@@ -232,7 +232,7 @@ export async function publishProgress(jobId: string, final = false) {
     writeNote = " Existing rows will be replaced only after extraction completes.";
   } else if (plan) {
     writeNote = " New rows will be added when this extraction run finishes.";
-  } else if (job.import_enabled) {
+  } else if (job.import_enabled && (final || phaseKind)) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
@@ -243,6 +243,7 @@ export async function publishProgress(jobId: string, final = false) {
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
       const updated = { ...phase, data: { ...phase.data } };
       for (const [kind, incoming] of Object.entries(additions)) {
+        if (!final && kind !== phaseKind) continue;
         const names = new Set((incoming || []).map(row => row.name));
         const existing = (phase.data[kind as Kind] || []).filter(row => !(row.sourceDocumentId === document.id && row.reviewState === "ai-draft" && (
           (kind === "openings" && obsoletePages.has(`${row.countSource === "plan-symbol" ? "plan" : "doors"}:${row.sourcePage}`))
@@ -273,7 +274,7 @@ export async function publishProgress(jobId: string, final = false) {
     reviewOpeningCount:reviewLabels.length,
     openingCount: output.openings.length, hardwareCount: output.hardwareGroups.length,
     handedCount: 0,
-    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length ? ` ${reviewLabels.length} drawing locations need review before they are added to Openings.` : ""}${plan ? writeNote : job.import_enabled ? " Saved to the phase as AI drafts." : " Review and select candidates below to add them."}` };
+    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length ? ` ${reviewLabels.length} drawing locations need review before they are added to Openings.` : ""}${plan ? writeNote : phaseAnalysis.serverImported ? " Saved to the phase as AI drafts." : job.import_enabled ? "" : " Review and select candidates below to add them."}` };
   await updateJob(jobId, { status, analysis: { ...phaseAnalysis, phaseWrite }, progress });
   const { error: saveError } = await db.from("project_documents").update({ analysis: phaseAnalysis, description: job.description, status: final ? "needs_review" : "indexed" }).eq("id", document.id);
   if (saveError) throw saveError;

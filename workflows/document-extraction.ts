@@ -4,6 +4,7 @@ import { extractTask } from "@/lib/drawing-takeoff/job-extract";
 import { publishProgress } from "@/lib/drawing-takeoff/job-publish";
 import { loadJob, updateJob, PIPELINE_VERSION, MAX_AI_TASKS } from "@/lib/drawing-takeoff/job-store";
 import { screeningCoverage, needsScreening } from "@/lib/drawing-takeoff/screening-coverage";
+import type { Kind } from "@/lib/types";
 
 async function indexStep(jobId: string) { "use step"; return prepareIndex(jobId); }
 async function discoverStep(jobId: string) { "use step"; return planExtraction(jobId); }
@@ -23,7 +24,7 @@ async function extractWithBackoff(taskId:string):Promise<{blockedReason?:string;
   return {deferred:true}; // Leave the section pending and resumable after sustained throttling.
 }
 
-async function publishStep(jobId: string, final: boolean) { "use step"; return publishProgress(jobId, final); }
+async function publishStep(jobId: string, final: boolean, phaseKind?: Kind) { "use step"; return publishProgress(jobId, final, phaseKind); }
 async function failStep(jobId: string, message: string) {
   "use step";
   const { job } = await loadJob(jobId);
@@ -74,9 +75,9 @@ export async function documentExtraction(jobId: string, resume = false) {
       }
       const prepared = await finishPreparationStep(jobId, warnings, paidRemaining, mode === "schedules", preparationFailures);
       paidRemaining -= prepared.paidTasks;
-      for (const batch of prepared.batches) for (let i = 0; i < batch.length; i += 2) {
-        const results = await Promise.allSettled(batch.slice(i, i + 2).map(id => extractWithBackoff(id)));
-        await publishStep(jobId, false);
+      for (const { phaseKind, taskIds } of prepared.batches) for (let i = 0; i < taskIds.length; i += 2) {
+        const results = await Promise.allSettled(taskIds.slice(i, i + 2).map(id => extractWithBackoff(id)));
+        await publishStep(jobId, false, phaseKind);
         const blocked = results.flatMap(result => result.status === "fulfilled" && result.value.blockedReason ? [result.value.blockedReason] : [])[0];
         if (blocked) { await pauseStep(jobId, blocked); return; }
       }

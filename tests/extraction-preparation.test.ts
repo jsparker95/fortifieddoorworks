@@ -91,11 +91,13 @@ test('actual workflow saves schedules before plans and continues past a failed p
    finishPreparation:async(_job:string,notes:string[],budget:number,schedulesOnly:boolean,failures:number)=>{
     budgets.push(budget); warnings.push([...notes]);
     if(!schedulesOnly)assert.equal(failures,1);
-    return schedulesOnly?{batches:[['schedule-types'],['schedule-door']],paidTasks:2}:{batches:[['plan71-free']],paidTasks:0};
+    return schedulesOnly
+      ? {batches:[{phaseKind:'doorTypes',taskIds:['schedule-types']},{phaseKind:'openings',taskIds:['schedule-door']}],paidTasks:2}
+      : {batches:[{phaseKind:'openings',taskIds:['plan71-free']}],paidTasks:0};
    },
   },
   '@/lib/drawing-takeoff/job-extract':{extractTask:async(id:string)=>{events.push(`extract:${id}`);return {}; }},
-  '@/lib/drawing-takeoff/job-publish':{publishProgress:async(_job:string,final:boolean)=>{events.push(`publish:${final}`);}},
+  '@/lib/drawing-takeoff/job-publish':{publishProgress:async(_job:string,final:boolean,phaseKind?:string)=>{events.push(`publish:${final}${phaseKind ? `:${phaseKind}` : ''}`);}},
   '@/lib/drawing-takeoff/job-store':{MAX_AI_TASKS:100,PIPELINE_VERSION:'5',loadJob:async()=>{throw new Error('unexpected workflow abort');},updateJob:async()=>{}},
  };
  vm.runInNewContext(code,{exports,require:(name:string)=>{
@@ -105,6 +107,7 @@ test('actual workflow saves schedules before plans and continues past a failed p
  await (exports.documentExtraction as (id:string)=>Promise<void>)('test-job');
  assert.ok(events.indexOf('extract:schedule-door')<events.indexOf('prepare:plans:prepare-70.json'));
  assert.ok(events.indexOf('extract:schedule-types')<events.indexOf('prepare:plans:prepare-70.json'));
+ assert.ok(events.indexOf('publish:false:doorTypes')<events.indexOf('publish:false:openings'));
  assert.ok(events.includes('extract:plan71-free'));
  assert.deepEqual(budgets,[70,68]);
  assert.match(warnings[1][0],/PDF page 70.*Other pages continue/);
