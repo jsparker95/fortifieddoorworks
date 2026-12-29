@@ -51,6 +51,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
         options: options("Hardware components"),
         required: true,
       },
+      { key: "finish", label: "Finish" },
       {
         key: "qty",
         label: "Quantity per opening",

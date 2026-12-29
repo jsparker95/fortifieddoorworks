@@ -18,6 +18,7 @@ export const scheduleColumns: Record<Kind | "doors", ScheduleColumn[]> = {
   hardware: [
     { key: "selectedBrand", label: "Selected Brand", calculated: true },
     { key: "selectedComponent", label: "Selected Component", calculated: true },
+    { key: "finish", label: "Finish" },
     { key: "frameCount", label: "Frame Qty", calculated: true },
     { key: "lineQty", label: "Line Qty", calculated: true },
     { key: "group", label: "HW Group ID" },
