@@ -1,4 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
+import {alignedWallViews} from '../lib/drawing-takeoff/frame-wall-associations';
 import {registerGridViews} from '../lib/drawing-takeoff/grid-view-registration';
 import {repeatedTagLocations} from '../lib/drawing-takeoff/overlapping-views';
 import type {PageIndex,TextBox} from '../lib/drawing-takeoff/indexing';
@@ -31,4 +32,12 @@ test('smaller door-style numbers and note letters cannot contaminate the grid-si
  const notes=['3','3','A','A','B','B'].map((text,i)=>({...box(text,500+i*20,700),height:9}));
  const r=registerGridViews({...a,page:{...a.page,boxes:[...a.page.boxes,...notes]}},{...b,page:{...b.page,boxes:[...b.page.boxes,...notes]}});
  assert.ok(r);assert.equal(r.dx,-500);assert.equal(r.axisAnchors!.length,5);
+});
+
+test("a door-tag sheet can register a separate wall-tag sheet without repeated door marks", () => {
+ const doorSheet = {...a.page, boxes:[...a.page.boxes,box('D101',900,700)]};
+ const wallSheet = {...b.page, boxes:[...b.page.boxes,box('W2',400,740)]};
+ const [view] = alignedWallViews(doorSheet, [wallSheet]);
+ assert.equal(view.page.page, wallSheet.page);
+ assert.equal(view.alignment.dx, -500);
 });

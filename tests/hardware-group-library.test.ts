@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addHardwareGroup, canSuggestHardwareGroups, groupHardwareRows, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
+import { hardwareGroupChoices, hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "../lib/hardware-group-id";
 import { emptyPhaseContent } from "../lib/types";
 
 const example: HardwareGroupTemplate = {
@@ -33,13 +34,45 @@ test("a reviewed template copies its components and links one opening using the 
   assert.throws(() => addHardwareGroup(phase, { ...example, components: [{ ...example.components[0], qty: null }] }, "Riser"), /valid components and quantities/);
 });
 
+test("suggestions use the opening's requirements and ignore the building name prefix", () => {
+  const office = { ...example, id: "office", name: "Office" };
+  const panic = { ...example, id: "panic", name: "Panic Entry" };
+  const opening = { id: "129", sourceBuilding: "DWORQ Office Building", group: "DWORQ Office Building / PANIC HARDWARE REQUIRED" };
+  assert.deepEqual(suggestHardwareGroups([office, panic], opening), [panic]);
+  assert.deepEqual(suggestHardwareGroups([office, panic], { ...opening, group: "DWORQ Office Building / /" }), []);
+  assert.deepEqual(suggestHardwareGroups([office, panic], { ...opening, room: "Office", group: "" }), [office]);
+});
+
 test("component sorting keeps groups together and marks the boundaries without blank rows", () => {
   const rows = [
     { id: "1", group: "G1", component: "Z" },
     { id: "2", group: "G2", component: "B" },
-    { id: "3", group: "G1", component: "A" },
+    { id: "3", group: " g1 ", component: "A" },
   ];
-  assert.deepEqual(groupHardwareRows(rows, { key: "component", direction: "asc" }).map(({ row, band, startsGroup }) => [row.id, band, startsGroup]), [
-    ["3", 0, false], ["1", 0, false], ["2", 1, true],
+  assert.deepEqual(groupHardwareRows(rows, { key: "component", direction: "asc" }).map(({ row, groupKey, band, startsGroup }) => [row.id, groupKey, band, startsGroup]), [
+    ["3", "g1", 0, true], ["1", "g1", 0, false], ["2", "g2", 1, true],
   ]);
+});
+
+test("short IDs preserve the source references for distinct buildings", () => {
+  const phase = emptyPhaseContent();
+  phase.openings = [{ id: "opening", sourceBuilding: "HARMONS SPANISH FORK", group: "HARMONS SPANISH FORK / 2" }];
+  const scopes = hardwareGroupScopes(phase, "Second building", "Phase 1");
+  const first = "HARMONS SPANISH FORK / 2";
+  const second = "Second building / 2";
+  assert.equal(hardwareGroupLabel(first, scopes), "2");
+  assert.equal(hardwareGroupLabel("Phase 1 / H-1", scopes), "H-1");
+  assert.equal(hardwareGroupLabel(example.name, scopes), example.name);
+  assert.deepEqual(hardwareGroupChoices([first, second], scopes).map(({ value, id, section }) => [value, id, section]), [
+    [first, "2", "HARMONS SPANISH FORK"], [second, "2", "Second building"],
+  ]);
+  assert.equal(resolveHardwareGroupId("2", [first], scopes), first);
+  assert.equal(resolveHardwareGroupId("2", [first, second], scopes, second), second);
+  assert.throws(() => resolveHardwareGroupId("2", [first, second], scopes), /multiple buildings/);
+  const { id, scope } = splitHardwareGroup(first, scopes);
+  assert.equal(scopedHardwareGroup(id, scope), first);
+
+  const updated = addHardwareGroup(phase, example, "2", "opening");
+  assert.equal(updated.openings[0].group, first);
+  assert.ok(updated.hardware.every(row => row.group === first));
 });

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Field } from "@/lib/fields";
 import { Row } from "@/lib/types";
+import { HardwareGroupOptions } from "./hardware-group-options";
 function PlanSourceDetails({ source }: { source: Row }) {
   const notes = String(source.scheduleNotes || "");
   const leaves = String(source.leafCount || "");
@@ -10,12 +11,13 @@ function PlanSourceDetails({ source }: { source: Row }) {
   const profile = String(source.sourceCatalogCode || "");
   const diagram = String(source.sourceScheduleDoorType || "");
   const frameDepthReview = source.frameDepthReviewRequired === true && !source.size;
-  if (!source.sourceDocumentId || !(notes || leaves || diagram || source.layers || frameDepthReview || source.finishedThickness)) return null;
+  if (!source.sourceDocumentId || !(notes || leaves || diagram || source.layers || frameDepthReview || source.finishedThickness || source.sourceWallPage)) return null;
   const page = Number(source.sourcePage), schedule = Number(source.sourceSchedulePage);
   const facts = [
     ["Schedule profile", profile], ["Drawing door type", diagram],
     ["Door leaves", leaves], ["Width of each leaf", leafWidth || (Number(leaves) > 1 ? "Needs review" : "")],
     ["Finished wall thickness", String(source.finishedThickness || "")],
+    ["Wall tag source", source.sourceWallPage ? `PDF page ${source.sourceWallPage}` : ""],
   ].filter(([, value]) => value);
   return (
     <section className="plan-source-details" aria-label="From the plans">
@@ -127,6 +129,19 @@ export function Editor({
                   onChange={(event) => changeChoice(f.key, event.target.value)}>
                   <option value="">Select {f.label.toLowerCase()}</option>
                   {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              ) : f.catalogOnly && f.options ? (
+                <select value={String(row[f.key] ?? "")} required={f.required}
+                  onChange={event => changeChoice(f.key, event.target.value)}>
+                  <option value="">{f.options.length ? `Select ${f.label.toLowerCase()}` : "Add options in Settings"}</option>
+                  {!!row[f.key] && !f.options.includes(String(row[f.key])) && <option value={String(row[f.key])}>{String(row[f.key])}</option>}
+                  {f.options.map(option => <option key={option} value={option}>{option}</option>)}
+                </select>
+              ) : f.key === "group" && f.options && (f.options.length > 0 || row.group) ? (
+                <select value={String(row.group ?? "")} required={f.required}
+                  onChange={event => changeChoice(f.key, event.target.value)}>
+                  <option value="">Select {f.label.toLowerCase()}</option>
+                  <HardwareGroupOptions values={f.options} scopes={f.groupScopes ?? []} current={String(row.group ?? "")} />
                 </select>
               ) : f.options ? (
                 <>

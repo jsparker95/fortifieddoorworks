@@ -65,6 +65,8 @@ export type PhaseContent = {
   doorTypes: Row[];
   hardware: Row[];
   openings: Row[];
+  /** Prior source group references mapped to their assigned project-wide IDs. */
+  hardwareGroupAliases?: Record<string, string>;
   milestones: Record<string, Record<string, string>>;
   references: Row[];
   links: string[];
@@ -162,6 +164,11 @@ export type Contractor = {
   phone: string;
 };
 export type Catalog = {
+  is_standard?: boolean;
+  ai_generated?: boolean;
+  accessory?: string;
+  type?: string;
+  prep?: string;
   created_at?: string | null;
   match_value?: string | null;
   brand_id?: string | null;

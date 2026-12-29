@@ -1,3 +1,5 @@
+import { openingLocationKey, readFrameWallAssociations } from "./frame-wall-associations";
+import { readTradeCatalog, resolveHardwareCatalog } from "./workspace-catalog";
 import {keepExtractionNote} from './extraction-notes';
 import {completenessReview} from './completeness-review';
 import {unidentifiedDoorwayCandidates} from './unidentified-doorways';
@@ -17,8 +19,9 @@ import { canonicalBuilding, referencedDoorTypes, reconcileInventoriedRows,curren
 import { deduplicateDoors, normalizeMark } from "./geometry";
 import { applyPhaseWrite, type PhaseWritePlan } from "./phase-write";
 import { mapAnalysisToPhaseRows, mergePhaseCandidateRows, phaseCandidateKey } from "./phase-import";
-import { loadJob, listExtractionTasks, readIndex, updateJob, PUBLICATION_VERSION } from "./job-store";
+import { getArtifact, loadJob, listExtractionTasks, readIndex, updateJob, PUBLICATION_VERSION } from "./job-store";
 import type { Kind, ProjectPhase } from "../types";
+import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "../project-hardware-groups";
 import {catalogOpeningKey} from './annotation-candidates';
 import {printedReviewCandidates} from './printed-review-candidates';
 
@@ -106,7 +109,7 @@ export async function publishProgress(jobId: string, final = false) {
       ? (result.doorwayObservations||[]).map(row=>({...row,handing:"" as const,hingeSide:"unknown" as const,swingDirection:"unclear" as const,
         handingEvidence:"Vision-only hand was withheld pending independent geometry or manual verification."}))
       :result.doorwayObservations||[];
-    const scopedObservations=scoped(taskObservations.map(withoutAutomaticHanding),building);
+    const scopedObservations=scoped(taskObservations,building);
     if(task.kind==='plan'&&task.result.vectorVersion===VECTOR_VERSION)scopedObservations.forEach(row=>currentNativeObservations.add(row));
     observations.push(...scopedObservations);
   }
@@ -142,6 +145,13 @@ export async function publishProgress(jobId: string, final = false) {
   }
   const rows = [...openings.values()];
   output.uncertainties.push(...pairSizeReviewNotes([...rows,...(job.analysis?.openingCatalog||[])]));
+  output.doorTypes = output.doorTypes.map(type => {
+    if (type.fireRating) return type;
+    const ratings = new Set(rows.filter(row => row.doorType === type.code &&
+      (row.sourceBuilding || "") === ((type as { sourceBuilding?: string }).sourceBuilding || ""))
+      .map(row => row.fireRating?.trim()).filter(Boolean));
+    return ratings.size === 1 ? { ...type, fireRating: [...ratings][0] } : type;
+  });
   output.doorTypes.push(...referencedDoorTypes(rows, output.doorTypes));
   const matchedDoorways = kept.map(door => {
     const matches = rows.filter(row => normalizeMark(row.mark) === normalizeMark(door.mark)
@@ -154,15 +164,40 @@ export async function publishProgress(jobId: string, final = false) {
       handing: "", handingEvidence: "", identityConflict,
       reviewReasons: [...(!row ? ["Door tag is unreadable, unmatched, or ambiguous across schedules."] : []), ...(identityConflict ? ["Different opening labels overlap the same symbol; check the source identifier."] : [])] };
   });
-  output.openings = rows.map(row => ({...withoutAutomaticHanding(row),countSource:"schedule"}));
+  output.openings = rows.map(row => {
+    const locations = kept.filter(door => normalizeMark(door.mark) === normalizeMark(row.mark) && (door.sourceBuilding || "") === (row.sourceBuilding || "") && currentNativeObservations.has(door) && !conflictedObservations.has(door));
+    const printed = row.handing?.trim().toUpperCase();
+    const direct = /^(LH|RH|LHR|RHR)$/.test(printed) && new RegExp(`\\b${printed}\\b`, "i").test(row.evidence) ? printed : "";
+    const handed = locations.length === 1 ? locations[0] : undefined;
+    return { ...row, handing: direct || handed?.handing || "", handingVerified: Boolean(direct || handed?.handing), handingEvidence: direct ? row.evidence : handed?.handingEvidence || "", countSource:"schedule" };
+  });
   // A drawing-only upload still produces reviewable opening drafts. When a
   // schedule exists, unmatched symbols stay observations to avoid double counting.
   if (!output.openings.length&&!catalogKeys.size&&!printedCandidates.length) output.openings = kept.map(door => ({
     mark: door.mark || `Unmarked p${door.sourcePage} ${Math.round(door.boundingBox.x * 1000)}-${Math.round(door.boundingBox.y * 1000)}`,
     room: "", width: "", height: "", doorType: "", frameType: "", wallType: "", hardwareGroup: "", fireRating: "", quantity: "1",
     handing: door.handing, sourcePage: door.sourcePage, evidence: door.symbolEvidence, confidence: door.confidence,
-    sourceBuilding: door.sourceBuilding, handingEvidence: door.handingEvidence, countSource: "plan-symbol",
+    sourceBuilding: door.sourceBuilding, handingVerified: currentNativeObservations.has(door) && Boolean(door.handing), handingEvidence: door.handingEvidence, countSource: "plan-symbol",
   }));
+  if (final && output.walls.length && job.index_path && output.openings.some(row => !row.wallType)) {
+    const unresolved = new Set(output.openings.filter(row => !row.wallType).map(openingLocationKey));
+    const locations = kept.filter(door => door.mark && currentNativeObservations.has(door)
+      && !conflictedObservations.has(door) && unresolved.has(openingLocationKey(door)));
+    if (locations.length) {
+      try {
+        const pages = wallPages.length ? wallPages : await readIndex(job.index_path);
+        const { data: prompt } = await db.from("extraction_prompts").select("instructions").eq("task", "frames").maybeSingle();
+        const planArtifacts = new Map(tasks.filter(task => task.kind === "plan" && task.input.artifact)
+          .map(task => [task.input.pages[0], { page: task.input.pages[0], artifact: task.input.artifact!, building: task.input.building }]));
+        const { result, incomplete } = await readFrameWallAssociations(
+          page => getArtifact(planArtifacts.get(page)!.artifact), pages, [...planArtifacts.values()], locations, output.walls, prompt?.instructions || "");
+        output.openings = output.openings.map(row => row.wallType ? row : { ...row, ...result.get(openingLocationKey(row)) });
+        if (incomplete) output.uncertainties.push("Some wall-tag views could not be checked. Review any missing wall assignments against the plans.");
+      } catch {
+        output.uncertainties.push("Wall-tag alignment could not be completed. Review missing wall assignments against the plans.");
+      }
+    }
+  }
   const completed = tasks.filter(task => task.status === "complete").length;
   const failed = tasks.filter(task => task.status === "failed").length;
   const pending = tasks.length - completed - failed;
@@ -188,12 +223,18 @@ export async function publishProgress(jobId: string, final = false) {
     const match = output.hardwareGroups.find(group => ((group as typeof group & {sourceBuilding?:string}).sourceBuilding || "") === building && hardwareSetKey(group.group) === hardwareSetKey(identifier));
     return scopedReference(building, hardwareSetIdentifier(match?.group || identifier));
   };
+  const validFrameBrands = final && output.openings.some(row => row.frameBrand)
+    ? new Set((await readTradeCatalog(db, ["Frame brands"])).map(row => row.value)) : new Set<string>();
+  const hardwareCatalogRows = final && output.hardwareGroups.length
+    ? await resolveHardwareCatalog(db, output.hardwareGroups, job.import_enabled || Boolean(plan))
+    : output.hardwareGroups;
   const phaseAnalysis = { ...analysis,
     openings: output.openings.map(row => { const building = (row as ScopedOpening).sourceBuilding || ""; return { ...row,
+      frameBrand: validFrameBrands.has(row.frameBrand || "") ? row.frameBrand : "",
       wallType: scopedReference(building, row.wallType), doorType: scopedReference(building, row.doorType), hardwareGroup: hardwareReference(building, row.hardwareGroup) }; }),
     walls: output.walls.map(row => ({ ...row, code: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", row.code) })),
     doorTypes: output.doorTypes.map(row => ({ ...row, code: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", row.code) })),
-    hardwareGroups: output.hardwareGroups.map(row => ({ ...row, group: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", hardwareSetIdentifier(row.group)) })),
+    hardwareGroups: hardwareCatalogRows.map(row => ({ ...row, group: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", hardwareSetIdentifier(row.group)) })),
   };
   const completeness=completenessReview({...phaseAnalysis,annotationOpeningCandidates:handedReviewLabels});
   Object.assign(phaseAnalysis,{completeness});
@@ -203,15 +244,16 @@ export async function publishProgress(jobId: string, final = false) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
-      const { data: project, error: readError } = await db.from("projects").select("data,version").eq("id", job.project_id).single();
+      const { data: project, error: readError } = await db.from("projects").select("name,building,data,version").eq("id", job.project_id).single();
       if (readError || !project) throw new Error("The project was removed before draft rows could be saved.");
       const phases = project.data.phases as ProjectPhase[];
       const phase = phases?.find(row => row.id === job.phase_id);
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
-      const result = applyPhaseWrite(phase.data, additions, plan, jobId);
+      const result = applyPhaseWrite(phase.data, applyHardwareGroupAliases(phase.data, additions), plan, jobId);
       if (result.changed) {
-        const next = { ...project.data, phases: phases.map(row => row.id === phase.id ? { ...row, data: result.data } : row),
-          ...(project.data.activePhaseId === phase.id ? result.data : {}) };
+        const next = withUniqueHardwareGroups({ ...project.data, phases: phases.map(row => row.id === phase.id ? { ...row, data: result.data } : row),
+          ...(project.data.activePhaseId === phase.id ? result.data : {}) },
+          { projectName: project.name, projectBuilding: project.building, editedPhaseId: phase.id });
         const { data: written, error: writeError } = await db.from("projects").update({ data: next }).eq("id", job.project_id).eq("version", project.version).select("id").maybeSingle();
         if (writeError) throw writeError;
         if (!written) continue;
@@ -236,15 +278,15 @@ export async function publishProgress(jobId: string, final = false) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
-      const { data: project, error: readError } = await db.from("projects").select("data,version").eq("id", job.project_id).single();
+      const { data: project, error: readError } = await db.from("projects").select("name,building,data,version").eq("id", job.project_id).single();
       if (readError || !project) throw new Error("The project was removed before draft rows could be saved.");
       const phases = project.data.phases as ProjectPhase[];
       const phase = phases?.find(row => row.id === job.phase_id);
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
       const updated = { ...phase, data: { ...phase.data } };
-      for (const [kind, incoming] of Object.entries(additions)) {
+      for (const [kind, incoming] of Object.entries(applyHardwareGroupAliases(phase.data, additions))) {
         const names = new Set((incoming || []).map(row => row.name));
-        const existing = (phase.data[kind as Kind] || []).filter(row => !(row.sourceDocumentId === document.id && row.reviewState === "ai-draft" && (
+        const existing = (phase.data[kind as Kind] || []).filter(row => !(!row.deleted && row.sourceDocumentId === document.id && row.reviewState === "ai-draft" && (
           (kind === "openings" && obsoletePages.has(`${row.countSource === "plan-symbol" ? "plan" : "doors"}:${row.sourcePage}`))
           || (kind === "openings" && catalogPages.has(Number(row.sourcePage)))
           || (kind === "doorTypes" && !row.sourceCatalogDefinition && obsoletePages.has(`types:${row.sourcePage}`))
@@ -257,11 +299,12 @@ export async function publishProgress(jobId: string, final = false) {
         const incomingKeys = new Set((incoming || []).map(row => row.sourceCandidateKey));
         updated.data[kind as Kind] = mergePhaseCandidateRows(existing, incoming || []).filter(row => !(kind === "hardware"
           && row.sourceDocumentId === document.id && row.reviewState === "ai-draft"
-          && groundedHardwareSets.has(`${row.sourcePage}:${hardwareSetKey(String(row.group || ""))}`)
+          && groundedHardwareSets.has(`${row.sourcePage}:${hardwareSetKey(String(row.sourceHardwareGroup ?? row.group ?? ""))}`)
           && !incomingKeys.has(row.sourceCandidateKey)));
       }
-      const next = { ...project.data, phases: phases.map(row => row.id === phase.id ? updated : row),
-        ...(project.data.activePhaseId === phase.id ? updated.data : {}) };
+      const next = withUniqueHardwareGroups({ ...project.data, phases: phases.map(row => row.id === phase.id ? updated : row),
+        ...(project.data.activePhaseId === phase.id ? updated.data : {}) },
+        { projectName: project.name, projectBuilding: project.building, editedPhaseId: phase.id });
       const { data: written, error: writeError } = await db.from("projects").update({ data: next }).eq("id", job.project_id).eq("version", project.version).select("id").maybeSingle();
       if (writeError) throw writeError;
       saved = !!written;
@@ -272,8 +315,8 @@ export async function publishProgress(jobId: string, final = false) {
   const progress = { ...job.progress, completedTasks: completed, failedTasks: failed, totalTasks: tasks.length,
     reviewOpeningCount:reviewLabels.length,
     openingCount: output.openings.length, hardwareCount: output.hardwareGroups.length,
-    handedCount: 0,
-    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Handing pages are listed for manual review.${reviewLabels.length ? ` ${reviewLabels.length} drawing locations need review before they are added to Openings.` : ""}${plan ? writeNote : job.import_enabled ? " Saved to the phase as AI drafts." : " Review and select candidates below to add them."}` };
+    handedCount: output.openings.filter(row => row.handing).length,
+    message: `${completed} of ${tasks.length} sections processed. ${output.openings.length} opening drafts, ${output.hardwareGroups.length} hardware components. Unconfirmed handing stays available for manual review.${reviewLabels.length ? ` ${reviewLabels.length} drawing locations need review before they are added to Openings.` : ""}${plan ? writeNote : job.import_enabled ? " Saved to the phase as AI drafts." : " Review and select candidates below to add them."}` };
   await updateJob(jobId, { status, analysis: { ...phaseAnalysis, phaseWrite }, progress });
   const { error: saveError } = await db.from("project_documents").update({ analysis: phaseAnalysis, description: job.description, status: final ? "needs_review" : "indexed" }).eq("id", document.id);
   if (saveError) throw saveError;

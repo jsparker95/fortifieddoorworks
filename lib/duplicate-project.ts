@@ -6,7 +6,7 @@ export function duplicateProject(source: Project): {
   project: Project;
   phaseIds: Map<string, string>;
 } {
-  const original = persistActivePhase(source.data);
+  const original = persistActivePhase(source.data, source.name, source.building);
   const phaseIds = new Map<string, string>();
   const openingIds = new Map<string, Map<string, string>>();
   const phaseId = (id: string) => {

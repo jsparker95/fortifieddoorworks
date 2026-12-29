@@ -60,11 +60,11 @@ export function applyPhaseWrite(phase: PhaseContent, additions: Partial<Record<K
         skipped.push(kind);
         continue;
       }
-      data[kind] = kind === "openings" ? newRows.map(row => {
+      data[kind] = kind === "openings" ? newRows.filter(row => !existing.some(saved => saved.deleted && sameOpening(saved, row))).map(row => {
         const matches = existing.filter(saved => sameOpening(saved, row));
         if (matches.length !== 1 || newRows.filter(candidate => sameOpening(matches[0], candidate)).length !== 1) return row;
         return { ...row, id: matches[0].id };
-      }) : newRows;
+      }).concat(existing.filter(saved => saved.deleted)) : newRows;
     }
     changed = true;
   }

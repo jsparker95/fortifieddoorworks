@@ -27,3 +27,19 @@ test("catalog creation dates are server assigned and survive edits and upserts, 
     await assert.rejects(db.exec("insert into catalogs(category,value) values('Door brands','Denied')"), /row-level security/);
   } finally { await db.close(); }
 });
+
+test("switching the Standard anchor is atomic and an outsider cannot change it", async () => {
+  const db = await accessDatabase();
+  try {
+    await db.exec("create role service_role; create table public.extraction_prompts(task text, instructions text)");
+    await db.exec("insert into public.catalogs(category,value) values ('Anchors','STD'), ('Anchors','LAG')");
+    await db.exec(await readFile("supabase/migrations/20261229200928_frame_anchor_and_ai_hardware_catalog.sql", "utf8"));
+    const { rows: [lag] } = await db.query<{ id: string }>("select id from public.catalogs where value='LAG'");
+    await asUser(db, identities.manager);
+    await db.query("select public.set_standard_anchor($1,true)", [lag.id]);
+    assert.deepEqual((await db.query("select value from public.catalogs where is_standard")).rows, [{ value: "LAG" }]);
+    await assert.rejects(db.exec("update public.catalogs set is_standard=true where value='STD'"), /duplicate key/);
+    await asUser(db, identities.outsider);
+    await assert.rejects(db.query("select public.set_standard_anchor($1,true)", [lag.id]), /Anchor not found/);
+  } finally { await db.close(); }
+});

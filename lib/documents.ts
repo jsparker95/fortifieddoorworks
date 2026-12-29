@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, PDFFont, degrees } from "pdf-lib";
 import { canIssueCloseoutLetter, emptyCloseoutLetter, incompleteRoughOpenings, roughOpeningInches, roughOpeningRows } from "./contractor-documents";
 import { derive, str } from "./production";
+import { hardwareGroupLabel, hardwareGroupScopes } from "./hardware-group-id";
 import { activePhase } from "./phases";
 import { Catalog, Project, stages } from "./types";
 import QRCode from "qrcode";
@@ -415,8 +416,9 @@ export async function makeDocument(
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica),
     bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const d = derive(project.data);
+  const d = derive(project.data, opts.catalogs);
   const phase = activePhase(project.data);
+  const groupScopes = hardwareGroupScopes(project.data, project.name, phase.name);
   if (type === "Submittal") {
     drawSubmittal(pdf, project, { regular: font, bold }, opts.contractor);
   } else if (type === "Rough-opening schedule") {
@@ -449,7 +451,7 @@ export async function makeDocument(
         `Contractor: ${contractor || "-"}`,
         `Phase: ${phase.name}`,
         `Jobsite: ${project.jobsite || "-"}`,
-        ...d.anchorTakeoff.map((anchor) => `${anchor.count} x ${anchor.size} ${anchor.name}`),
+        ...d.anchorTakeoff.map((anchor) => `${anchor.count} x ${[anchor.size, anchor.name].filter(Boolean).join(" ")}`),
       ];
       const labelWidth = points(4);
       const contentWidth = labelWidth - 70;
@@ -607,7 +609,7 @@ export async function makeDocument(
         write(`${str(door.name)} | ${str(door.doorType) || "Type pending"}`, 14, true);
         write(`Size: ${feetInches(door.width)} x ${feetInches(door.height)} | Handing: ${str(door.handing) || "TBD"} | Fire rating: ${str(door.fire) || "TBD"}`);
         write(`Manufacturer: ${str(door.brand) || "TBD"} | Material: ${str(door.material) || "TBD"} | Finish: ${str(door.doorFinish) || "TBD"}`);
-        write(`Window / louver: ${str(door.window) || "None selected"} | Hardware group: ${str(door.group) || "None selected"}`);
+        write(`Window / louver: ${str(door.window) || "None selected"} | Hardware group: ${hardwareGroupLabel(door.group, groupScopes) || "None selected"}`);
       }
       if (!d.doors.length) throw new Error("Add reviewed doors before generating a selection sheet.");
     }
@@ -646,7 +648,7 @@ export async function makeDocument(
     if (type === "Opening schedule")
       for (const o of d.doors)
         write(
-          `${o.name} | ${o.width} x ${o.height} | ${o.handing} | ${o.partName} | Hardware: ${o.group}`,
+          `${o.name} | ${o.width} x ${o.height} | ${o.handing} | ${o.partName} | Hardware: ${hardwareGroupLabel(o.group, groupScopes)}`,
         );
     for (const [i, p] of pdf.getPages().entries())
       p.drawText(`Fortified Doorworks  |  ${i + 1} / ${pdf.getPageCount()}`, {

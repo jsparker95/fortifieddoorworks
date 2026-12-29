@@ -1,11 +1,15 @@
 "use client";
-import { useEffect, useMemo, useState, useRef, type FocusEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, useRef, type FocusEvent } from "react";
 import Image from "next/image";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   Search,
+  ListFilter,
   Plus,
   Settings,
   UsersRound,
@@ -29,10 +33,11 @@ import {
   Layers,
   Camera,
   FileText,
+  Sparkles,
   X,
   Menu,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { readAll, supabase } from "@/lib/supabase";
 import { HARDWARE_DOCUMENT_BUCKET } from "@/lib/hardware-component-documents";
 import SettingCell from "./setting-cell";
 import { hasCatalogDocuments, catalogBrandCategory, cutsheetMatchCategory, documentCategories } from "@/lib/cutsheets";
@@ -41,7 +46,7 @@ import { DeleteTargetDialog, DeletionCleanup } from "./delete-target";
 import { cleanupDeletedFiles, pendingDeletionFiles } from "@/lib/deletion";
 import { AccessManagement } from "./access-management";
 import { canManageProduction, isWorkspaceRole, roleLabels, type WorkspaceRole } from "@/lib/access";
-import { applyCatalogField, catalogFieldValue, filterCatalogs, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort } from "@/lib/catalog-settings";
+import { applyCatalogField, catalogColumns, catalogFieldValue, filterCatalogs, filterAndSortHardwareComponents, sortCatalogs, catalogCreatedDate, catalogBrandId, hardwareComponentFields, type CatalogField, type CatalogSort, type HardwareComponentFilters, type HardwareComponentSort } from "@/lib/catalog-settings";
 import {
   Project,
   ProjectDocument,
@@ -64,16 +69,22 @@ import {
   resolvePhaseForOpening,
   replacePhaseRow,
 } from "@/lib/phases";
+import { resolveHardwareCatalog } from "@/lib/drawing-takeoff/workspace-catalog";
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
+import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "@/lib/project-hardware-groups";
 import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
+import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "@/lib/hardware-group-id";
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { HardwareVeHelp } from "./hardware-ve-help";
 import { HardwareGroupSettings } from "./hardware-group-settings";
-import { HardwareGroupPicker, type AddHardwareGroup } from "./hardware-group-picker";
+import { StandardHardwareGroupSettings } from "./standard-hardware-group-settings";
+import type { AddHardwareGroup } from "./hardware-group-picker";
+import { PhaseHardwareGroups } from "./phase-hardware-groups";
 import { addHardwareGroup, groupHardwareRows } from "@/lib/hardware-group-library";
 import { Editor } from "./editor";
+import { HardwareGroupOptions } from "./hardware-group-options";
 import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
 import { fulfillmentProgress, fulfillmentApplies, fulfillmentItemForStage, phaseInvoiceState, visibleFulfillmentStages } from "@/lib/fulfillment-progress";
@@ -102,9 +113,12 @@ import { DoorProductionForms } from "./door-production-forms";
 import { supplierFor } from "@/lib/vendors";
 import { parseTable, csvCell } from "@/lib/tabular";
 import { getProfileDisplayName, isValidAvatarFile } from "@/lib/profile";
-import { settingsCategories, settingsCategoryFromSearch, settingsSectionUrl, type SettingsCategory } from "@/lib/settings-sections";
+import { settingsCategories, settingsCategoryFromSearch, settingsSectionUrl, standardHardwareGroupCategories, type SettingsCategory } from "@/lib/settings-sections";
 import {
   compareProjects,
+  matchesProjectColumns,
+  projectFilterOptions,
+  type ProjectColumnFilters,
   projectSortColumns,
   type ProjectSortColumnKey,
   type ProjectSortKey,
@@ -127,19 +141,6 @@ const kindNames: Record<string, Kind> = {
   "Door Types": "doorTypes",
   Hardware: "hardware",
 };
-async function readAll(table: string, order: string) {
-  const rows: unknown[] = [];
-  for (let start = 0; ; start += 500) {
-    const result = await supabase
-      .from(table)
-      .select("*")
-      .order(order)
-      .range(start, start + 499);
-    if (result.error) return { data: null, error: result.error };
-    rows.push(...result.data);
-    if (result.data.length < 500) return { data: rows, error: null };
-  }
-}
 const initials = (s: string) =>
   s
     .split(" ")
@@ -300,8 +301,9 @@ export default function Workspace() {
     [section, setSection] = useState("Overview"),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState(""),
-    [substatusFilter, setSubstatusFilter] = useState(""),
-    [building, setBuilding] = useState("All buildings");
+    [substatusFilter, setSubstatusFilter] = useState("");
+  const [projectColumnFilters, setProjectColumnFilters] = useState<ProjectColumnFilters>({});
+  const [projectFiltersOpen, setProjectFiltersOpen] = useState(false);
   const [projectStatuses, setProjectStatuses] = useState(defaultProjectStatuses);
   const enabledStatuses = projectStatuses.filter((entry) => entry.enabled && !entry.parent_id);
   const defaultStatus = enabledStatuses.find((entry) => entry.id === "Planning")?.id || enabledStatuses[0]?.id || "";
@@ -310,6 +312,7 @@ export default function Workspace() {
   activeRef.current = active;
   const [projectSort, setProjectSort] = useState<{ key: ProjectSortKey; direction: "asc" | "desc" }>({ key: "updated_at", direction: "desc" });
   const [hardwareSort, setHardwareSort] = useState<{ key: string; direction: "asc" | "desc" }>({ key: "group", direction: "asc" });
+  const [hardwareGroupViews, setHardwareGroupViews] = useState<Record<string, { collapsedByDefault: boolean; exceptions: Set<string> }>>({});
   const [dirty, setDirty] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
@@ -336,9 +339,27 @@ export default function Workspace() {
   const [mobile, setMobile] = useState(false),
     [tableQuery, setTableQuery] = useState(""),
     [cat, setCat] = useState<SettingsCategory>("Door brands");
+  const groupCategorySettings = cat === standardHardwareGroupCategories;
+  const groupSettings = cat === "Hardware Groups" || cat === "Standard Hardware Groups";
+  const catalogAddLabel = groupCategorySettings ? "Add category" : cat === "Anchors" ? "Add anchor" : cat === "Mounting Methods" ? "Add mounting method" : "";
+  const [standardSaving, setStandardSaving] = useState(false);
+  const [showDeletedFrames, setShowDeletedFrames] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogSort, setCatalogSort] = useState<CatalogSort>("value");
-  const visibleCatalogs = sortCatalogs(filterCatalogs(catalogs, cat, hasCatalogDocuments(cat) ? catalogQuery : ""), catalogSort);
+  const [hardwareFilters, setHardwareFilters] = useState<HardwareComponentFilters>({});
+  const [hardwareColumnSort, setHardwareColumnSort] = useState<HardwareComponentSort>({ column: "Value", direction: "ascending" });
+  const isHardwareSettings = cat === "Hardware components";
+  const catalogValueLabel = groupCategorySettings ? "Category name" : isHardwareSettings ? "Part Number" : cat + " value";
+  const hasHardwareFilters = Object.values(hardwareFilters).some((term) => term.trim());
+  const settingsColumns = catalogColumns(cat);
+  const settingsBrandCategory = catalogBrandCategory(cat);
+  const settingsMatchCategory = cutsheetMatchCategory(cat);
+  const settingsBrands = catalogs.filter((row) => row.category === settingsBrandCategory);
+  const settingsMatchOptions = catalogs.filter((row) => row.category === settingsMatchCategory).map((row) => row.value);
+  const matchingCatalogs = filterCatalogs(catalogs, cat, hasCatalogDocuments(cat) ? catalogQuery : "");
+  const visibleCatalogs = isHardwareSettings
+    ? filterAndSortHardwareComponents(matchingCatalogs, settingsBrands, hardwareFilters, hardwareColumnSort)
+    : sortCatalogs(matchingCatalogs, groupCategorySettings ? "value" : catalogSort);
   function updateCatalog(row: Pick<Catalog, "id"> & Partial<Catalog>) {
     setCatalogs((rows) => rows.map((existing) => existing.id === row.id ? { ...existing, ...row } : existing));
   }
@@ -517,8 +538,8 @@ export default function Workspace() {
     };
   }, [ready, demo]);
   const derived = useMemo(
-    () => (active ? derive(active.data) : null),
-    [active],
+    () => (active ? derive(active.data, catalogs) : null),
+    [active, catalogs],
   );
   const fulfillmentMode = active ? projectFulfillment(active.data) : undefined;
   const productionStages = fulfillmentMode ? visibleFulfillmentStages(fulfillmentMode) : [...stages];
@@ -531,10 +552,17 @@ export default function Workspace() {
   const productionProgress = fulfillmentMode
     ? (milestoneTotal ? Math.round(100 * modeProgress.reduce((sum, row) => sum + row.count, 0) / milestoneTotal) : 0)
     : (derived?.progress || 0);
+
   const scheduleRows = useMemo(
-    () => active && phaseDetail ? phaseScheduleRows(active.data) : null,
-    [active, phaseDetail],
+    () => active && phaseDetail ? phaseScheduleRows(active.data, catalogs) : null,
+    [active, phaseDetail, catalogs],
   );
+  const groupScopes = useMemo(() => active
+    ? hardwareGroupScopes(active.data, active.name, activePhase(active.data).name)
+    : [], [active]);
+  const knownHardwareGroups = useMemo(() => active
+    ? [...active.data.hardware, ...active.data.openings].map(row => str(row.group))
+    : [], [active]);
   const reviewCounts = useMemo(() => active ? phaseReviewCounts(active.data) : null, [active]);
   const summaries = useMemo(
     () =>
@@ -582,17 +610,19 @@ export default function Workspace() {
     () => new Map(contractors.map((contractor) => [contractor.id, contractor.name])),
     [contractors],
   );
+  const projectFilterCount = Object.values(projectColumnFilters).filter(Boolean).length
+    + Number(Boolean(filter)) + Number(Boolean(substatusFilter));
   const visible = summaries.filter(
     (p) =>
       (filter ? p.status === filter : p.status !== "Archived") &&
       (!substatusFilter || p.substatus_id === substatusFilter) &&
-      (building === "All buildings" || p.building === building) &&
+      matchesProjectColumns(p, projectColumnFilters, contractorNames) &&
       [
         p.name,
         p.building,
         p.pm,
         p.jobsite,
-        contractors.find((c) => c.id === p.contractor_id)?.name,
+        p.contractor_id ? contractorNames.get(p.contractor_id) : undefined,
       ]
         .join(" ")
         .toLowerCase()
@@ -624,7 +654,20 @@ export default function Workspace() {
     setNotice("");
   }
   function updateData(data: ProjectData) {
-    if (active) update({ ...active, data: persistActivePhase(data) });
+    if (active) update({ ...active, data: persistActivePhase(data, active.name, active.building) });
+  }
+  async function refreshExtractedProject(projectId: string, phaseId?: string) {
+    const before = activeRef.current;
+    if (dirtyRef.current || !before || before.id !== projectId) return;
+    const { data: fresh, error: refreshError } = await supabase.from("projects").select("*").eq("id", projectId).single();
+    if (refreshError) throw refreshError;
+    if (dirtyRef.current || activeRef.current !== before) return;
+    const updatedCatalogs = await readAll("catalogs", "id");
+    if (!updatedCatalogs.error) setCatalogs(updatedCatalogs.data as Catalog[]);
+    if (dirtyRef.current || activeRef.current !== before) return;
+    const normalized = normalizeProject(fresh as Project);
+    setProjects(items => items.map(item => item.id === projectId ? normalized : item));
+    setActive(phaseId ? selectPhase(normalized, phaseId) : normalized);
   }
   async function addLibraryGroupToPhase(phaseId: string, ...[template, groupId, openingId]: Parameters<AddHardwareGroup>) {
     const project = activeRef.current;
@@ -634,11 +677,17 @@ export default function Workspace() {
     if (!phase) throw new Error("The selected phase is no longer available.");
     const updated = addHardwareGroup(phase.data, template, groupId, openingId);
     if (updated === phase.data) return;
-    const next = { ...project, data: {
+    const assignedGroup = updated.openings.find(row => row.id === openingId)?.group
+      ?? updated.hardware[phase.data.hardware.length]?.group;
+    if (assignedGroup && data.phases?.some(item => item.id !== phaseId &&
+      [...item.data.hardware, ...item.data.openings].some(row => same(row.group, assignedGroup)))) {
+      throw new Error(`Hardware group ID ${assignedGroup} is already used in another phase. Enter a different ID.`);
+    }
+    const next = { ...project, data: withUniqueHardwareGroups({
       ...data,
       ...(data.activePhaseId === phaseId ? updated : {}),
       phases: data.phases?.map(item => item.id === phaseId ? { ...item, data: updated } : item),
-    } };
+    }, { projectName: project.name, projectBuilding: project.building, editedPhaseId: phaseId }) };
     update(next);
     if (!await saveProject(next)) throw new Error("The group could not be saved. Resolve the project’s save error and retry.");
   }
@@ -1033,7 +1082,7 @@ export default function Workspace() {
     try {
       const draft = {
         ...projectToSave,
-        data: persistActivePhase(projectToSave.data),
+        data: persistActivePhase(projectToSave.data, projectToSave.name, projectToSave.building),
       };
       let saved: Project;
       if (demo)
@@ -1124,11 +1173,19 @@ export default function Workspace() {
         return;
       }
     } else if (typeof rawValue === "string") value = rawValue.trim();
+    if (kind === "hardware" && columnKey === "group") {
+      try {
+        value = resolveHardwareGroupId(str(value), knownHardwareGroups, groupScopes, str(original.group));
+      } catch (error) {
+        setError(message(error));
+        return;
+      }
+    }
     if (field?.required && !String(value).trim()) {
       setError(`${field.label} is required.`);
       return;
     }
-    if (field && choices?.length && value && !choices.includes(String(value))) {
+    if (field && (choices?.length || field.catalogOnly) && value && !choices?.includes(String(value))) {
       setError(`Choose an existing ${field.label.toLowerCase()}, or add it in Settings first.`);
       return;
     }
@@ -1137,11 +1194,13 @@ export default function Workspace() {
       return;
     }
     const nextRow: Row = { ...original, [columnKey]: value };
+    if (kind === "openings" && columnKey === "fire") nextRow.fireRating = value;
     if (kind === "hardware" && ["veSelected", "veBrand", "veComponent"].includes(columnKey) && nextRow.veSelected && (!nextRow.veBrand || !nextRow.veComponent)) {
       setError("Choose both an alternate brand and component before using alternate hardware.");
       return;
     }
-    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow)) };
+    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow), active.name, active.building) };
+    activeRef.current = next;
     setError("");
     update(next);
     await saveProject(next);
@@ -1315,6 +1374,7 @@ export default function Workspace() {
       fields: fields(kind, active.data, catalogs, vendors).filter((field) => !doorView ||
         ["doorType", "group", "fire", "doorMaterial", "doorFinish", "doorThickness", "pr", "notes"].includes(field.key))
         .map((field) => {
+          if (kind === "openings" && field.key === "group") return { ...field, groupScopes };
           if (kind !== "doorTypes" || field.key !== "material") return field;
           const brands = ["", ...catalogs.filter((entry) => entry.category === "Door brands").map((entry) => entry.value)];
           const choices = Object.fromEntries(brands.map((brand) => {
@@ -1325,8 +1385,16 @@ export default function Workspace() {
           }));
           return { ...field, dependsOn: { key: "brand", choices } };
         }),
-      initial,
+      initial: kind === "hardware" ? { ...initial, group: hardwareGroupLabel(initial.group, groupScopes) } : initial,
       save: (r) => {
+        if (kind === "hardware") {
+          try {
+            r = { ...r, group: resolveHardwareGroupId(str(r.group), knownHardwareGroups, groupScopes, str(row?.group)) };
+          } catch (error) {
+            setError(message(error));
+            return;
+          }
+        }
         if (!r.supplier && kind === "hardware") r.supplier = defaultVendor?.name || "";
         if (kind === "openings") {
           const frameVendor = supplierFor("openings", r, active.data, vendors);
@@ -1336,10 +1404,10 @@ export default function Workspace() {
         const opts = fields(kind, active.data, catalogs, vendors);
         for (const f of opts) {
           if (
-            f.options?.length &&
+            (f.options?.length || f.catalogOnly) &&
             r[f.key] &&
             r[f.key] !== row?.[f.key] &&
-            !f.options.includes(str(r[f.key]))
+            !f.options?.includes(str(r[f.key]))
           ) {
             setError(
               `Choose an existing ${f.label.toLowerCase()}, or add it in Settings first.`,
@@ -1675,7 +1743,7 @@ export default function Workspace() {
         .from("catalogs")
         .update({ [field]: value })
         .eq("id", id)
-        .select("value, description")
+        .select("value, description, accessory, type, prep")
         .single();
       if (result.error) throw new Error(result.error.message);
       value = result.data[field] ?? "";
@@ -1683,10 +1751,31 @@ export default function Workspace() {
     setCatalogs((rows) => applyCatalogField(rows, id, field, value));
     return value;
   }
+  async function saveStandardAnchor(id: string, enabled: boolean) {
+    setStandardSaving(true);
+    setError("");
+    try {
+      if (!demo) {
+        const result = await supabase.rpc("set_standard_anchor", { anchor_id: id, enabled });
+        if (result.error) throw result.error;
+        const refreshed = await supabase.from("catalogs").select("*").eq("category", "Anchors");
+        if (refreshed.error) throw refreshed.error;
+        setCatalogs(rows => [...rows.filter(row => row.category !== "Anchors"), ...refreshed.data as Catalog[]]);
+      } else {
+        setCatalogs(rows => rows.map(row => row.category !== "Anchors" ? row
+          : { ...row, is_standard: row.id === id ? enabled : !enabled && row.is_standard }));
+      }
+    } catch (error) {
+      setError(message(error));
+    } finally {
+      setStandardSaving(false);
+    }
+  }
   function settingsEditor(
     type: "contractors" | "catalogs",
     row?: Contractor | Catalog,
   ) {
+    const categoryOnly = type === "catalogs" && groupCategorySettings;
     const fs: Field[] =
       type === "contractors"
         ? [
@@ -1695,20 +1784,23 @@ export default function Workspace() {
             { key: "email", label: "Email" },
             { key: "phone", label: "Phone" },
           ]
+        : categoryOnly ? [{ key: "value", label: "Name", required: true }]
         : [
             {
               key: "category",
               label: "Category",
-              options: settingsCategories.filter((category) => category !== "AI Prompts" && category !== "Project statuses"),
+              options: settingsCategories.filter((category) =>
+                !["AI Prompts", "Project statuses", "Hardware Groups", "Standard Hardware Groups", standardHardwareGroupCategories].includes(category)),
               required: true,
             },
             { key: "value", label: "Value", required: true },
             { key: "description", label: "Description", type: "textarea" },
+            ...hardwareComponentFields.map(([key, label]) => ({ key, label, visibleWhen: { key: "category", value: "Hardware components" } })),
             ...[...documentCategories, "Door materials"].filter((category) => catalogBrandCategory(category)).map((category) => ({ key: "brand", label: "Brand", options: catalogs.filter((brand) => brand.category === catalogBrandCategory(category)).map((brand) => brand.value), required: category !== "Door materials", visibleWhen: { key: "category", value: category } })),
             ...["Door cutsheets", "Frame cutsheets"].map((category) => ({ key: "match_value", label: category === "Door cutsheets" ? "Auto-match door material (optional)" : "Auto-match frame type (optional)", options: catalogs.filter((option) => option.category === cutsheetMatchCategory(category)).map((option) => option.value), visibleWhen: { key: "category", value: category } })),
           ];
     setEdit({
-      title: row
+      title: categoryOnly ? row ? "Edit category" : "Add category" : row
         ? "Edit record"
         : type === "contractors"
           ? "Add contractor"
@@ -1727,6 +1819,14 @@ export default function Workspace() {
             ["id", ...fs.filter((f) => f.key !== "brand").map((f) => f.key)].map((k) => [k, r[k] || ""]),
           );
           if (type === "catalogs") {
+            if (categoryOnly) {
+              payload.category = standardHardwareGroupCategories;
+              payload.description = "";
+            }
+            for (const [key] of hardwareComponentFields) {
+              if (r.category === "Hardware components") payload[key] = catalogFieldValue(key, String(r[key] ?? ""));
+              else delete payload[key];
+            }
             payload.value = catalogFieldValue("value", String(payload.value));
             payload.brand_id = catalogBrandCategory(String(r.category)) && (r.category !== "Door materials" || r.brand)
               ? catalogBrandId(catalogs, String(r.category), String(r.brand || "")) : null;
@@ -1770,7 +1870,7 @@ export default function Workspace() {
   ) {
     if (
       !confirm(
-        "Delete this setting? Existing project values will remain unchanged.",
+        (row as Catalog).category === standardHardwareGroupCategories ? "Delete this category?" : "Delete this setting? Existing project values will remain unchanged.",
       )
     )
       return;
@@ -1785,6 +1885,10 @@ export default function Workspace() {
       if (type === "catalogs" && catalogs.some((component) => component.brand_id === row.id)) throw new Error("This brand is used by components or cutsheets. Reassign their brands first.");
       if (!demo) {
         const r = await supabase.from(type).delete().eq("id", row.id);
+        if (r.error?.code === "23503" && (row as Catalog).category === standardHardwareGroupCategories)
+          throw new Error("This category is used by a standard hardware group. Change the group's category first.");
+        if (r.error?.code === "23503" && (row as Catalog).category === "Hardware components")
+          throw new Error("This component is in a standard hardware group. Remove it from the group first.");
         if (r.error) throw r.error;
         const path = (row as Catalog).document_path;
         if (type === "catalogs" && path) await supabase.storage.from("hardware-component-documents").remove([path]);
@@ -1799,6 +1903,8 @@ export default function Workspace() {
   function bulk(kind: Kind) {
     if (!active) return;
     const fs = fields(kind, active.data, catalogs, vendors);
+    const groupScope: Field = { key: "groupScope", label: "Hardware group scope" };
+    const importFields = kind === "openings" || kind === "hardware" ? [...fs, groupScope] : fs;
     setError("");
     setEdit({
       title: "Paste " + kind + " rows",
@@ -1819,7 +1925,7 @@ export default function Workspace() {
           if (parsed.length < 2)
             throw new Error("Include a header row and at least one data row.");
           const heads = parsed[0].map((h) => {
-            const f = fs.find(
+            const f = importFields.find(
               (f) =>
                 f.key.toLowerCase() === h.trim().toLowerCase() ||
                 f.label.toLowerCase() === h.trim().toLowerCase(),
@@ -1853,9 +1959,21 @@ export default function Workspace() {
                 throw new Error(
                   `Row ${i + 2}: ${f.label} must be a non-negative number.`,
                 );
-              if (f.options?.length && value && !f.options.includes(value))
+              if (f.key !== "group" && (f.options?.length || f.catalogOnly) && value && !f.options?.includes(value))
                 throw new Error(`Row ${i + 2}: unknown ${f.label}: ${value}`);
             });
+            if (row.group) {
+              const scope = str(row.groupScope);
+              const group = str(row.group);
+              row.group = row.groupScope === undefined
+                ? resolveHardwareGroupId(group, knownHardwareGroups, groupScopes)
+                : scopedHardwareGroup(group, scope);
+              if (scope) row.hardwareGroupScope = scope;
+              const options = fs.find(field => field.key === "group")?.options;
+              if (options?.length && !options.includes(str(row.group)))
+                throw new Error(`Row ${i + 2}: unknown hardware group: ${hardwareGroupLabel(row.group, groupScopes)}`);
+            }
+            delete row.groupScope;
             for (const f of fs)
               if (f.required && (row[f.key] === undefined || row[f.key] === ""))
                 throw new Error(`Row ${i + 2}: ${f.label} is required.`);
@@ -1893,11 +2011,16 @@ export default function Workspace() {
   function exportRows(kind: Kind) {
     if (!active) return;
     const fs = fields(kind, active.data, catalogs, vendors);
+    const hasGroupScope = fs.some(f => f.key === "group") &&
+      active.data[kind].some(row => splitHardwareGroup(row.group, groupScopes).scope);
     const content = [
-      fs.map((f) => csvCell(f.key)).join(","),
-      ...active.data[kind].map((r) =>
-        fs.map((f) => csvCell(r[f.key])).join(","),
-      ),
+      [...fs.map(f => csvCell(f.key)), ...(hasGroupScope ? ["groupScope"] : [])].join(","),
+      ...active.data[kind].map(row => {
+        const { id, scope } = splitHardwareGroup(row.group, groupScopes);
+        const values = fs.map(f => csvCell(f.key === "group" ? id : row[f.key]));
+        if (hasGroupScope) values.push(csvCell(scope));
+        return values.join(",");
+      }),
     ].join("\r\n");
     const url = URL.createObjectURL(
       new Blob([content], { type: "text/csv;charset=utf-8" }),
@@ -1937,7 +2060,7 @@ export default function Workspace() {
       const candidate: Row = { ...draft, id: crypto.randomUUID() };
       for (const field of draftFields) {
         const choices = optionsForCell(candidate, field);
-        if (choices?.length && candidate[field.key] && !choices.includes(str(candidate[field.key]))) {
+        if ((choices?.length || field.catalogOnly) && candidate[field.key] && !choices?.includes(str(candidate[field.key]))) {
           setError(`Choose an existing ${field.label.toLowerCase()}, or add it in Settings first.`);
           return false;
         }
@@ -1960,32 +2083,77 @@ export default function Workspace() {
       return true;
     };
     const filtered = rows.filter((r) =>
-      Object.values(r)
+      (!(framesGrid || doorsGrid) || !r.deleted || (framesGrid && showDeletedFrames)) && Object.values(r)
         .join(" ")
         .toLowerCase()
         .includes(tableQuery.toLowerCase()),
     );
-    const sorted: { row: Row; band?: number; startsGroup: boolean }[] = kind === "hardware"
-      ? groupHardwareRows(filtered.filter(row => [row.group, row.brand, row.component, row.qty, row.frameMod, row.doorMod, row.doorPrep, row.veBrand, row.veComponent].some(value => str(value).trim())), hardwareSort)
+    const sorted: { row: Row; groupKey?: string; band?: number; startsGroup: boolean }[] = kind === "hardware"
+      ? groupHardwareRows(filtered.filter(row => [row.group, row.brand, row.component, row.qty, row.frameMod, row.doorMod, row.doorPrep, row.veBrand, row.veComponent].some(value => str(value).trim())), hardwareSort, groupScopes)
       : filtered.map(row => ({ row, band: undefined, startsGroup: false }));
+    const groupView = hardwareGroupViews[draftKey];
+    const isGroupCollapsed = (groupKey?: string) => groupKey !== undefined &&
+      Boolean(groupView?.collapsedByDefault) !== Boolean(groupView?.exceptions.has(groupKey));
+    const displayRows = kind === "hardware"
+      ? sorted.filter(({ groupKey, startsGroup }) => startsGroup || !isGroupCollapsed(groupKey))
+      : sorted;
+    const setAllGroupsCollapsed = (collapsedByDefault: boolean) =>
+      setHardwareGroupViews(current => ({ ...current, [draftKey]: { collapsedByDefault, exceptions: new Set() } }));
+    const toggleHardwareGroup = (groupKey: string) => setHardwareGroupViews(current => {
+      const view = current[draftKey];
+      const exceptions = new Set(view?.exceptions);
+      if (exceptions.has(groupKey)) exceptions.delete(groupKey);
+      else exceptions.add(groupKey);
+      return { ...current, [draftKey]: { collapsedByDefault: view?.collapsedByDefault ?? false, exceptions } };
+    });
     const renderCell = (row: Row, { key, label, calculated }: ScheduleColumn) => {
       const value = row[key];
-      const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
+      const fieldKey = kind === "hardware" && key === "selectedComponent" ? "componentSelection" : key;
+      const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === fieldKey) : undefined;
+      const displayValue = key === "group" ? hardwareGroupLabel(value, groupScopes) : str(value);
       if (!kind || !field) {
-        const text = typeof value === "boolean" ? (value ? "Yes" : "No") : str(value);
+        const text = typeof value === "boolean" ? (value ? "Yes" : "No") : displayValue;
         return text ? <span className="phase-cell-value" title={text}>{text}</span> : <span className="faint">—</span>;
       }
       const choices = optionsForCell(row, field);
+      if ((framesGrid || fieldKey === "componentSelection") && field.catalogOnly && choices) {
+        const saved = str(framesGrid ? sourceRows?.get(row.id)?.[key] : row[fieldKey]).trim();
+        const isAnchor = key === "anchor";
+        const automatic = displayValue && !saved ? `${displayValue} (auto)` : "Auto";
+        const title = isAnchor && /^std$/i.test(displayValue) && row.depth
+          ? `${displayValue} · Jamb depth ${row.depth}` : displayValue;
+        return <select aria-label={`Edit ${label}`} title={title || undefined} value={saved} disabled={busy}
+          onChange={event => void saveGridCell(kind, row, fieldKey, event.target.value)}>
+          <option value="">{isAnchor || fieldKey === "componentSelection" ? automatic : "—"}</option>
+          {saved && !choices.includes(saved) && <option value={saved}>{saved}</option>}
+          {choices.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>;
+      }
       if (field.type === "checkbox") return <input type="checkbox" aria-label={`Edit ${label}`} checked={!!value} disabled={busy} onChange={(event) => void saveGridCell(kind, row, key, event.target.checked)} />;
       const editorProps = {
         "aria-label": `Edit ${label}`,
-        title: String(value ?? "") || undefined,
+        title: displayValue || undefined,
         disabled: busy,
         defaultValue: String(value ?? ""),
         onBlur: (event: FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-          if (event.currentTarget.value !== String(value ?? "")) void saveGridCell(kind, row, key, event.currentTarget.value);
+          const next = event.currentTarget.value;
+          if (framesGrid && key === "anchorQty" && !next && !str(sourceRows?.get(row.id)?.anchorQty).trim()) {
+            event.currentTarget.value = str(value);
+            return;
+          }
+          if (next !== String(value ?? "")) void saveGridCell(kind, row, key, next);
         },
       };
+      if (key === "group") {
+        if (choices) return <select key={`${row.id}:${key}:${str(value)}`} {...editorProps}>
+          <option value="">—</option>
+          <HardwareGroupOptions values={choices} scopes={groupScopes} current={str(value)} />
+        </select>;
+        return <input key={`${row.id}:${key}:${str(value)}`} {...editorProps} defaultValue={displayValue}
+          onBlur={event => {
+            if (event.currentTarget.value !== displayValue) void saveGridCell(kind, row, key, event.currentTarget.value);
+          }} />;
+      }
       if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} rows={1} />;
       if (choices) return <select key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
       return <input key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
@@ -2013,15 +2181,22 @@ export default function Workspace() {
               {searchRows}
               <button className="button" onClick={() => rowEditor("openings")}><Plus size={16} /> Add opening</button>
               <OverflowActionsMenu label="Frame schedule actions" alignBelow actions={[
+                { name: showDeletedFrames ? "Hide deleted" : "Show deleted", icon: <Trash2 size={16} aria-hidden="true" />, onClick: () => setShowDeletedFrames(value => !value) },
                 { name: "CSV", icon: <Download size={16} aria-hidden="true" />, onClick: () => exportRows("openings") },
                 { name: "Paste rows", icon: <ClipboardPaste size={16} aria-hidden="true" />, onClick: () => bulk("openings") },
               ]} />
             </div>
           </div>
         ) : (
-          <div className="table-toolbar">
+          <div className={kind === "hardware" ? "table-toolbar phase-hardware-toolbar" : "table-toolbar"}>
             {searchRows}
             <span className="muted">{sorted.length} records</span>
+            {kind === "hardware" && sorted.length > 0 && (
+              <div className="hardware-group-actions" role="group" aria-label="Hardware group visibility">
+                <button type="button" className="button secondary" onClick={() => setAllGroupsCollapsed(false)}>Expand all</button>
+                <button type="button" className="button secondary" onClick={() => setAllGroupsCollapsed(true)}>Collapse all</button>
+              </div>
+            )}
             {kind && (
               <>
                 {kind === "hardware" && <button className="button" onClick={() => rowEditor("hardware")}><Plus size={16} /> Add hardware item</button>}
@@ -2047,12 +2222,15 @@ export default function Workspace() {
         )}
         <InfiniteRecordTable
           key={JSON.stringify([active?.id, active?.data.activePhaseId, section, tableQuery, kind === "hardware" ? hardwareSort : null])}
-          rows={sorted}
+          rows={displayRows}
+          formatStatus={kind === "hardware" && sorted.some(({ groupKey }) => isGroupCollapsed(groupKey))
+            ? visible => `Showing ${visible.filter(({ startsGroup }) => startsGroup).length} of ${sorted.filter(({ startsGroup }) => startsGroup).length} groups · ${visible.filter(({ groupKey }) => !isGroupCollapsed(groupKey)).length} of ${sorted.length} items visible`
+            : undefined}
           className="table-scroll phase-schedule-scroll"
           label={framesGrid ? "Frame schedule" : `${section} schedule`}
         >
           {(visibleRows) => <>
-          <table className={`record-entry-table compact-record-table phase-schedule-table${wideGrid ? " phase-stacked-table" : ""}`}>
+          <table className={`record-entry-table compact-record-table phase-schedule-table${wideGrid ? " phase-stacked-table" : ""}${kind === "hardware" ? " phase-hardware-table" : ""}`}>
             <thead>
               <tr>
                 {columns.map((c) => (
@@ -2072,54 +2250,74 @@ export default function Workspace() {
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map(({ row: r, band, startsGroup }) => (
-                <tr key={r.id} className={r.deleted ? "excluded" : ""} data-hardware-band={band} data-hardware-group-start={startsGroup || undefined}>
-                  {columns.map((c, i) => (
-                    <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
-                      {wideGrid && <span className="phase-cell-label">{c.label}</span>}
-                      <div className="phase-cell-content">
-                        {renderCell(r, c)}
-                        {i === 0 && r.reviewState === "ai-draft" && <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>}
-                      </div>
-                    </td>
-                  ))}
-                  {doorsGrid && <td className="phase-row-actions"><button className="icon-button" aria-label={`Edit door ${r.name}`}
-                    onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
-                  {kind && (
-                    <td className="phase-row-actions">
-                      <div className="row-actions">
-                        {r.reviewState === "ai-draft" && <button type="button" className="icon-button phase-review-action" aria-label="Mark reviewed" title="Mark reviewed" disabled={busy} onClick={() => void markCandidateReviewed(kind, r)}><Check size={14} /></button>}
-                        <button
-                          className="icon-button"
-                          aria-label={
-                            "Edit " + (r.name || r.component || "row")
-                          }
-                          onClick={() => rowEditor(kind, sourceRows?.get(r.id) || r)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          aria-label={
-                            kind === "openings"
-                              ? r.deleted
-                                ? "Restore opening"
-                                : "Exclude opening"
-                              : "Remove row"
-                          }
-                          onClick={() => removeRow(kind, r)}
-                        >
-                          {r.deleted ? (
-                            <Plus size={15} />
-                          ) : (
-                            <Trash2 size={15} />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
+              {visibleRows.map(({ row: r, band, groupKey, startsGroup }) => {
+                const draftLabel = r.sourcePage ? `AI draft, PDF page ${r.sourcePage}` : "AI draft";
+                const collapsed = isGroupCollapsed(groupKey);
+                return (
+                  <Fragment key={r.id}>
+                    {startsGroup && groupKey !== undefined && (
+                      <tr className="phase-hardware-group-heading" data-hardware-band={band}>
+                        <td colSpan={columns.length + 1}>
+                          <button type="button" className="hardware-group-toggle" aria-expanded={!collapsed} onClick={() => toggleHardwareGroup(groupKey)}>
+                            <ChevronRight size={14} aria-hidden="true" />
+                            {hardwareGroupLabel(r.group, groupScopes) || "Ungrouped hardware"}
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                    {!collapsed && <tr className={r.deleted ? "excluded" : ""} data-hardware-band={band}>
+                      {columns.map((c, i) => (
+                        <td key={c.key} data-column={c.key} className={i === 0 ? "strong" : ""}>
+                          {wideGrid && <span className="phase-cell-label">{c.label}</span>}
+                          <div className={kind === "hardware" && i === 0 ? "phase-cell-content hardware-brand-content" : "phase-cell-content"}>
+                            {renderCell(r, c)}
+                            {i === 0 && r.reviewState === "ai-draft" && (kind === "hardware"
+                              ? <span className="hardware-draft-icon" role="img" aria-label={draftLabel} title={draftLabel}>
+                                  <Sparkles size={12} aria-hidden="true" />
+                                </span>
+                              : <small className="row-source-badge">AI draft · p. {str(r.sourcePage) || "?"}</small>)}
+                          </div>
+                        </td>
+                      ))}
+                      {doorsGrid && <td className="phase-row-actions"><button className="icon-button" aria-label={`Edit door ${r.name}`}
+                        onClick={() => rowEditor("openings", sourceRows?.get(r.id), true)}><Pencil size={15} /></button></td>}
+                      {kind && (
+                        <td className="phase-row-actions">
+                          <div className="row-actions">
+                            {r.reviewState === "ai-draft" && <button type="button" className="icon-button phase-review-action" aria-label="Mark reviewed" title="Mark reviewed" disabled={busy} onClick={() => void markCandidateReviewed(kind, r)}><Check size={14} /></button>}
+                            <button
+                              className="icon-button"
+                              aria-label={
+                                "Edit " + (r.name || r.component || "row")
+                              }
+                              onClick={() => rowEditor(kind, sourceRows?.get(r.id) || r)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              className="icon-button"
+                              aria-label={
+                                kind === "openings"
+                                  ? r.deleted
+                                    ? "Restore opening"
+                                    : "Exclude opening"
+                                  : "Remove row"
+                              }
+                              onClick={() => removeRow(kind, r)}
+                            >
+                              {r.deleted ? (
+                                <Plus size={15} />
+                              ) : (
+                                <Trash2 size={15} />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>}
+                  </Fragment>
+                );
+              })}
               {kind && kind !== "hardware" && draft && (
                 <tr className="inline-add-row" aria-label="New row">
                   {columns.map((column, index) => {
@@ -2132,7 +2330,14 @@ export default function Workspace() {
                     return <td key={column.key} className={`inline-draft-cell${index === 0 ? " strong" : ""}`}>
                       {wideGrid && <span className="phase-cell-label">{column.label}</span>}
                       <div className="phase-cell-content">
-                      {field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
+                      {field.catalogOnly && choices ? <select aria-label={field.label} value={str(value)} disabled={busy}
+                        onChange={event => updateDraft(fieldKey, event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }}>
+                        <option value="">{fieldKey === "anchor" ? "Auto" : "—"}</option>
+                        {choices.map(option => <option key={option} value={option}>{option}</option>)}
+                      </select> : fieldKey === "group" && choices?.length ? <select aria-label={field.label} value={str(value)} disabled={busy}
+                        onChange={event => updateDraft(fieldKey, event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }}>
+                        <option value="">—</option><HardwareGroupOptions values={choices} scopes={groupScopes} current={str(value)} />
+                      </select> : field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
                         <input aria-label={field.label} type={field.type === "number" ? "number" : "text"} min={field.type === "number" ? 0 : undefined} step="any" list={choices ? listId : undefined} value={String(value ?? "")} disabled={busy} onChange={(event) => updateDraft(fieldKey, field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }} />
                         {choices && <datalist id={listId}>{choices.map((option) => <option key={option} value={option} />)}</datalist>}
                       </>}
@@ -2484,7 +2689,7 @@ export default function Workspace() {
                 </button>
               </div>
               <section className="panel">
-                <div className="filters">
+                <div className="filters project-filter-toolbar">
                   <div className="search">
                     <Search size={18} />
                     <input
@@ -2494,32 +2699,64 @@ export default function Workspace() {
                       onChange={(e) => setQuery(e.target.value)}
                     />
                   </div>
-                  <select aria-label="Filter project status" value={filter} onChange={(event) => {
-                    setFilter(event.target.value); setSubstatusFilter("");
-                  }}>
-                    <option value="">All statuses</option>
-                    {enabledStatuses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                  </select>
-                  {!!filter && projectStatuses.some((entry) => entry.enabled && entry.parent_id === filter) &&
-                    <select aria-label="Filter project substatus" value={substatusFilter} onChange={(event) => setSubstatusFilter(event.target.value)}>
-                      <option value="">All substatuses</option>
-                      {projectStatuses.filter((entry) => entry.enabled && entry.parent_id === filter)
-                        .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
-                    </select>}
-                  <select
-                    aria-label="Filter building"
-                    value={building}
-                    onChange={(e) => setBuilding(e.target.value)}
+                  <button
+                    type="button"
+                    className={`project-filter-toggle${projectFilterCount ? " is-active" : ""}`}
+                    aria-expanded={projectFiltersOpen}
+                    aria-controls="project-column-filters"
+                    onClick={() => setProjectFiltersOpen((open) => !open)}
                   >
-                    {[
-                      "All buildings",
-                      ...new Set(
-                        projects.map((p) => p.building).filter(Boolean),
-                      ),
-                    ].map((v) => (
-                      <option key={v}>{v}</option>
+                    <ListFilter size={16} aria-hidden="true" />
+                    Filters
+                    {!!projectFilterCount && <span className="project-filter-count">{projectFilterCount}</span>}
+                  </button>
+                </div>
+                <div id="project-column-filters" className="project-column-filters" hidden={!projectFiltersOpen}>
+                  <div className="project-filter-fields">
+                    {projectSortColumns.map(({ label, key }) => key === "status" ? (
+                      <label key={key}>
+                        {label}
+                        <select value={filter} onChange={(event) => {
+                          setFilter(event.target.value);
+                          setSubstatusFilter("");
+                        }}>
+                          <option value="">All statuses</option>
+                          {enabledStatuses.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                        </select>
+                      </label>
+                    ) : (
+                      <label key={key}>
+                        {label}
+                        <select value={projectColumnFilters[key] ?? ""} onChange={(event) => {
+                          const value = event.target.value;
+                          setProjectColumnFilters((current) => ({ ...current, [key]: value }));
+                        }}>
+                          <option value="">Any</option>
+                          {projectFilterOptions(summaries, key, contractorNames).map((option) => (
+                            <option key={option} value={option}>{option}</option>
+                          ))}
+                        </select>
+                      </label>
                     ))}
-                  </select>
+                    {!!filter && projectStatuses.some((entry) => entry.enabled && entry.parent_id === filter) && (
+                      <label>
+                        Substatus
+                        <select value={substatusFilter} onChange={(event) => setSubstatusFilter(event.target.value)}>
+                          <option value="">All substatuses</option>
+                          {projectStatuses.filter((entry) => entry.enabled && entry.parent_id === filter)
+                            .map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                  <div className="project-filter-footer">
+                    <span role="status">{visible.length} {visible.length === 1 ? "project" : "projects"} shown</span>
+                    <button type="button" className="project-filter-clear" disabled={!projectFilterCount} onClick={() => {
+                      setProjectColumnFilters({});
+                      setFilter("");
+                      setSubstatusFilter("");
+                    }}>Clear filters</button>
+                  </div>
                 </div>
                 <div className="project-table-head" aria-label="Project columns">
                   <span aria-hidden="true" />
@@ -2542,7 +2779,7 @@ export default function Workspace() {
                         <h3>{p.name}</h3>
                       </div>
                       <span className="project-meta-cell">{p.building || "Independent project"}</span>
-                      <span className="project-meta-cell">{contractors.find((c) => c.id === p.contractor_id)?.name || "Not assigned"}</span>
+                      <span className="project-meta-cell">{(p.contractor_id && contractorNames.get(p.contractor_id)) || "Not assigned"}</span>
                       <span className="project-meta-cell">{p.pm || "Not assigned"}</span>
                       <span
                         className={
@@ -2668,7 +2905,7 @@ export default function Workspace() {
                     Shared options for door schedules, frames, and hardware.
                   </p>
                 </div>
-                {cat !== "Project statuses" && cat !== "AI Prompts" && <button
+                {cat !== "Project statuses" && cat !== "AI Prompts" && !groupSettings && !catalogAddLabel && <button
                   className="button"
                   onClick={() => settingsEditor("catalogs")}
                 >
@@ -2687,13 +2924,16 @@ export default function Workspace() {
                       }}
                     >
                       {c}
-                      <span>
+                      {c !== "Hardware Groups" && c !== "Standard Hardware Groups" && <span>
                         {c === "Project statuses" ? projectStatuses.length : c === "AI Prompts" ? 5 : catalogs.filter((x) => x.category === c).length}
-                      </span>
+                      </span>}
                     </button>
                   ))}
                 </nav>
                 {cat === "Hardware Groups" ? <HardwareGroupSettings demo={demo} writable={canManageProduction(role)} />
+                  : cat === "Standard Hardware Groups" ? <StandardHardwareGroupSettings catalogs={catalogs} demo={demo}
+                    writable={demo || canManageProduction(role)}
+                    categories={sortCatalogs(catalogs.filter(row => row.category === standardHardwareGroupCategories), "value")} />
                   : cat === "AI Prompts" ? <ExtractionPromptSettings demo={demo} writable={demo || role === "manager" || role === "global_admin"} /> : cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
                   writable={demo || role === "manager" || role === "global_admin"}
                   onChange={(entry) => {
@@ -2705,62 +2945,90 @@ export default function Workspace() {
                   <div className="panel-heading">
                     <div>
                       <h2>{cat}</h2>
-                      <p>Edit any value or description. Changes save when you leave the field.</p>
+                      <p>{groupCategorySettings ? "Manage the names shown in the standard hardware group dropdown." : "Changes to text fields save when you leave the field."}</p>
                       {hasCatalogDocuments(cat) && <p>Attach the reference PDF for this product. Door and frame cutsheets can match a brand and material/type automatically, or be chosen when editing the schedule.</p>}
                     </div>
+                    {catalogAddLabel && <button type="button" className="button" onClick={() => settingsEditor("catalogs")}><Plus size={16} /> {catalogAddLabel}</button>}
                   </div>
                   <div className="hardware-settings-search">
-                    {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={`Search ${cat.toLowerCase()} by value or description`} placeholder="Search value or description…" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
-                    <label className="catalog-sort">Sort by
+                    {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={isHardwareSettings ? "Search hardware components by part number or description" : `Search ${cat.toLowerCase()} by value or description`} placeholder={isHardwareSettings ? "Search part number or description…" : "Search value or description…"} value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
+                    {!isHardwareSettings && !groupCategorySettings && <label className="catalog-sort">Sort by
                       <select value={catalogSort} onChange={(event) => setCatalogSort(event.target.value as CatalogSort)}>
                         <option value="value">Value: A–Z</option>
                         <option value="newest">Created: newest first</option>
                         <option value="oldest">Created: oldest first</option>
                       </select>
-                    </label>
+                    </label>}
+                    {isHardwareSettings && (hasHardwareFilters || catalogQuery.trim()) && <button type="button" className="text-button" onClick={() => {
+                      setCatalogQuery("");
+                      setHardwareFilters({});
+                    }}>Clear filters</button>}
                     <span role="status">{visibleCatalogs.length} of {catalogs.filter((row) => row.category === cat).length} records</span>
                   </div>
                   <div className="table-scroll">
                     <table>
                       <thead>
                         <tr>
-                          <th>Value</th>
-                          <th>Created</th>
-                          {catalogBrandCategory(cat) && <th>Brand</th>}
-                          {cutsheetMatchCategory(cat) && <th>Automatic match</th>}
-                          <th>Description</th>
-                          {hasCatalogDocuments(cat) && <th>Document</th>}
-                          <th>Actions</th>
+                          {settingsColumns.map((column) => {
+                            if (!isHardwareSettings || column === "Actions" || column === "Automatic match" || column === "Standard") {
+                              return <th scope="col" key={column}>{groupCategorySettings && column === "Value" ? "Name" : column}</th>;
+                            }
+                            const columnTitle = column === "Value" ? "Part Number" : column;
+                            const direction = hardwareColumnSort.column === column ? hardwareColumnSort.direction : undefined;
+                            const SortIcon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
+                            return <th scope="col" key={column} aria-sort={direction} className="hardware-settings-column">
+                              <button type="button" className="project-sort" aria-label={`Sort by ${columnTitle}`} onClick={() => {
+                                setHardwareColumnSort((previous) => ({ column, direction: previous.column === column && previous.direction === "ascending" ? "descending" : "ascending" }));
+                              }}>
+                                {columnTitle}<SortIcon size={14} aria-hidden="true" />
+                              </button>
+                              <input type="search" aria-label={`Filter by ${columnTitle}`} placeholder={column === "Created" ? "Date or Unknown" : `Filter ${columnTitle.toLowerCase()}`} value={hardwareFilters[column] ?? ""} onChange={(event) => {
+                                const value = event.target.value;
+                                setHardwareFilters((previous) => ({ ...previous, [column]: value }));
+                              }} />
+                            </th>;
+                          })}
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleCatalogs.map((c) => (
-                            <tr key={c.id}>
-                              <td className="strong">
+                        {visibleCatalogs.map((c) => {
+                          const componentCell = (key: (typeof hardwareComponentFields)[number][0], label: string) => <td key={key}>
+                            <SettingCell value={c[key] || ""} label={label + " for " + c.value}
+                              onSave={(value) => saveCatalogField(c.id, key, value)} />
+                          </td>;
+                          const cells = {
+                            "Frame Ad": componentCell("accessory", "Frame Ad"),
+                            "Door Type": componentCell("type", "Door Type"),
+                            "Door Prep": componentCell("prep", "Door Prep"),
+                            Standard: <td key="Standard"><input type="checkbox" aria-label={`Standard anchor: ${c.value}`}
+                              checked={Boolean(c.is_standard)} disabled={standardSaving || c.is_standard}
+                              onChange={event => void saveStandardAnchor(c.id, event.target.checked)} /></td>,
+                            Value: <td key="Value" className="strong">
                                 <SettingCell
                                   value={c.value}
-                                  label={cat + " value " + c.value}
+                                  label={`${catalogValueLabel} ${c.value}`}
                                   required
                                   onSave={(value) => saveCatalogField(c.id, "value", value)}
                                 />
-                              </td>
-                              <td className="catalog-created-date">
+                                {c.ai_generated && <small className="row-source-badge">AI generated</small>}
+                            </td>,
+                            Created: <td key="Created" className="catalog-created-date">
                                 {catalogCreatedDate(c) === "Unknown"
                                   ? <span title="This record was created before creation dates were tracked.">Unknown</span>
                                   : <time dateTime={c.created_at!}>{catalogCreatedDate(c)}</time>}
-                              </td>
-                              {catalogBrandCategory(cat) && <td><HardwareComponentBrand component={c} brands={catalogs.filter((brand) => brand.category === catalogBrandCategory(cat))} demo={demo} onChange={updateCatalog} /></td>}
-                              {cutsheetMatchCategory(cat) && <td><CutsheetMatch component={c} options={catalogs.filter((option) => option.category === cutsheetMatchCategory(cat)).map((option) => option.value)} demo={demo} onChange={updateCatalog} /></td>}
-                              <td>
+                            </td>,
+                            Brand: <td key="Brand"><HardwareComponentBrand component={c} brands={settingsBrands} demo={demo} onChange={updateCatalog} /></td>,
+                            "Automatic match": <td key="Automatic match"><CutsheetMatch component={c} options={settingsMatchOptions} demo={demo} onChange={updateCatalog} /></td>,
+                            Description: <td key="Description">
                                 <SettingCell
                                   value={c.description || ""}
                                   label={cat + " description " + c.value}
                                   multiline
                                   onSave={(value) => saveCatalogField(c.id, "description", value)}
                                 />
-                              </td>
-                              {hasCatalogDocuments(cat) && <td><HardwareComponentDocument component={c} demo={demo} onChange={updateCatalog} /></td>}
-                              <td>
+                            </td>,
+                            Document: <td key="Document"><HardwareComponentDocument component={c} demo={demo} onChange={updateCatalog} /></td>,
+                            Actions: <td key="Actions">
                                 <button
                                   className="icon-button"
                                   aria-label={"Edit " + c.value}
@@ -2771,14 +3039,18 @@ export default function Workspace() {
                                 <button
                                   className="icon-button"
                                   aria-label={"Delete " + c.value}
+                                  disabled={Boolean(c.is_standard)}
                                   onClick={() => deleteSetting("catalogs", c)}
                                 >
                                   <Trash2 size={16} />
                                 </button>
-                              </td>
-                            </tr>
-                          ))}
-                        {!visibleCatalogs.length && <tr><td colSpan={4 + Number(Boolean(catalogBrandCategory(cat))) + Number(Boolean(cutsheetMatchCategory(cat))) + Number(hasCatalogDocuments(cat))}>{catalogQuery && hasCatalogDocuments(cat) ? "No records match your search." : "No options yet."}</td></tr>}
+                            </td>,
+                          };
+                          return <tr key={c.id}>{settingsColumns.map((column) => cells[column])}</tr>;
+                        })}
+                        {!visibleCatalogs.length && <tr><td colSpan={settingsColumns.length}>{isHardwareSettings && hasHardwareFilters
+                          ? "No records match your filters."
+                          : catalogQuery && hasCatalogDocuments(cat) ? "No records match your search." : "No options yet."}</td></tr>}
                       </tbody>
                     </table>
                   </div>
@@ -2858,28 +3130,33 @@ export default function Workspace() {
                   phases={active.data.phases || [activePhase(active.data)]}
                   activePhaseId={activePhase(active.data).id}
                   onAddHardwareGroup={addLibraryGroupToPhase}
-                  onProgressSaved={async () => {
-                    const projectId = active.id;
-                    const before = activeRef.current;
-                    if (dirtyRef.current || !before || before.id !== projectId) return;
-                    const { data: fresh, error: refreshError } = await supabase.from("projects").select("*").eq("id", projectId).single();
-                    if (refreshError) throw refreshError;
-                    if (dirtyRef.current || activeRef.current !== before) return;
-                    const normalized = normalizeProject(fresh as Project);
-                    setProjects(items => items.map(item => item.id === projectId ? normalized : item));
-                    setActive(normalized);
-                  }}
+                  onProgressSaved={() => refreshExtractedProject(active.id)}
                   onApply={async (phaseId, rows, onlyIfEmpty) => {
                     const data = persistActivePhase(active.data);
                     const targetPhase = (data.phases || []).find((phase) => phase.id === phaseId);
                     if (!targetPhase) throw new Error("The selected phase could not be found.");
                     if (onlyIfEmpty && phaseHasTakeoffData(targetPhase.data)) return false;
+                    if (!demo && rows.hardware?.some(row => !row.componentSelection && !row.sourceRequirement)) {
+                      const hardware = await resolveHardwareCatalog(supabase, rows.hardware.map(row => ({
+                        ...row, component: str(row.component), brand: str(row.brand), name: str(row.component),
+                        componentSelection: str(row.componentSelection),
+                        sourceRequirement: row.sourceRequirement === true,
+                      })), true);
+                      const refreshed = await readAll("catalogs", "id");
+                      if (!refreshed.error) setCatalogs(refreshed.data as Catalog[]);
+                      if (activeRef.current !== active) throw new Error("The project changed while loading hardware options. Apply the results again.");
+                      rows = { ...rows, hardware: hardware.map(({ catalogComponent, ...row }) => ({
+                        ...row, componentSelection: row.componentSelection || catalogComponent,
+                      })) };
+                    }
+                    const assigned = applyHardwareGroupAliases(targetPhase.data, rows);
                     const phases = (data.phases || []).map((phase) => phase.id === phaseId ? {
-                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(rows).map(([kind, additions]) =>
+                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(assigned).map(([kind, additions]) =>
                         [kind, mergePhaseCandidateRows(phase.data[kind as Kind] || [], additions || [])])) },
                     } : phase);
                     const current = phases.find((phase) => phase.id === data.activePhaseId);
-                    const next = { ...active, data: { ...data, ...(current?.data || {}), phases } };
+                    const next = { ...active, data: withUniqueHardwareGroups({ ...data, ...(current?.data || {}), phases },
+                      { projectName: active.name, projectBuilding: active.building, editedPhaseId: phaseId }) };
                     update(next);
                     if (!await saveProject(next)) throw new Error("Draft entries are in this page, but the project could not be saved. Resolve the save error before leaving.");
                     return true;
@@ -3041,15 +3318,14 @@ export default function Workspace() {
               {kindNames[section] && (
                 <section className="panel">
                   {section === "Hardware" && !demo && (
-                    <details className="hardware-group-chooser">
-                      <summary>Use a library group</summary>
-                      <HardwareGroupPicker key={activePhase(active.data).id} openings={active.data.openings}
-                        onAdd={(...args) => addLibraryGroupToPhase(activePhase(active.data).id, ...args)} />
-                    </details>
+                    <PhaseHardwareGroups key={`${active.id}:${activePhase(active.data).id}`}
+                      projectId={active.id} phaseId={activePhase(active.data).id} openings={active.data.openings}
+                      onAdd={(...args) => addLibraryGroupToPhase(activePhase(active.data).id, ...args)}
+                      onExtractionComplete={() => refreshExtractedProject(active.id, activePhase(active.data).id)} />
                   )}
                   {table(
                     section === "Hardware"
-                      ? hardwareReviewRows(active.data, derived.hardware)
+                      ? hardwareReviewRows(active.data)
                       : active.data[kindNames[section]],
                     scheduleColumns[kindNames[section]],
                     kindNames[section],
@@ -3211,6 +3487,7 @@ export default function Workspace() {
                 />
                 <AnchorPackage
                   data={activePhase(active.data).data}
+                  catalogs={catalogs}
                   onChange={(phaseData) => updateData({ ...active.data, ...phaseData })}
                 />
                 <InstallationEstimator

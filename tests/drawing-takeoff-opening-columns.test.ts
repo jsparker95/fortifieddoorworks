@@ -30,7 +30,7 @@ test("each opening retains its own printed materials, finish, thickness and rati
   assert.equal(fulks.find(row => row.mark === "107-F")?.fireRating, "90 MIN");
 });
 
-test("literal fire ratings populate the displayed editor field and override generic type assumptions", () => {
+test("opening fire ratings take precedence and missing ratings inherit the door type", () => {
   const data = emptyData();
   const rows = source().filter(row => ["119", "120"].includes(row.mark));
   data.openings = mapAnalysisToPhaseRows("doc", { openings: rows }).openings!.map(row => ({ ...row, reviewState: "human-reviewed" }));
@@ -40,7 +40,7 @@ test("literal fire ratings populate the displayed editor field and override gene
   assert.deepEqual(fields("openings", data, []).find(field => field.key === "handing")?.options, ["LH", "RH", "LHR", "RHR"]);
   const doors = derive(data).doors;
   assert.equal(doors.find(row => row.name === "119")?.fire, "20 MIN");
-  assert.equal(doors.find(row => row.name === "120")?.fire, "");
+  assert.equal(doors.find(row => row.name === "120")?.fire, "90 MIN");
   assert.ok(doors.every(row => row.material === "INSULATED HOLLOW METAL"));
 });
 

@@ -1,9 +1,9 @@
 "use client";
 import { derive, str } from "@/lib/production";
-import type { ProjectData } from "@/lib/types";
+import type { Catalog, ProjectData } from "@/lib/types";
 
-export function AnchorPackage({ data, onChange }: { data: ProjectData; onChange: (data: ProjectData) => void }) {
-  const takeoff = derive(data).anchorTakeoff;
+export function AnchorPackage({ data, catalogs, onChange }: { data: ProjectData; catalogs: readonly Catalog[]; onChange: (data: ProjectData) => void }) {
+  const takeoff = derive(data, catalogs).anchorTakeoff;
   if (!takeoff.length) return null;
   const milestones = data.anchorMilestones || {};
   const setMilestone = (key: "staged" | "delivered") => {

@@ -1,9 +1,12 @@
+import { anchorOptions } from "./frame-anchors";
 import { Catalog, Kind, ProjectData, Vendor } from "./types";
 export type Field = {
   key: string;
   label: string;
   type?: "number" | "checkbox" | "date" | "textarea";
   options?: string[];
+  catalogOnly?: boolean;
+  groupScopes?: readonly string[];
   choices?: { value: string; label: string }[];
   dependsOn?: { key: string; choices: Record<string, { value: string; label: string }[]> };
   required?: boolean;
@@ -20,6 +23,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
       { key: "name", label: "Wall type", required: true },
       { key: "size", label: "Frame depth / wall size", required: true },
       { key: "finishedThickness", label: "Finished wall thickness" },
+      { key: "construction", label: "Anchor substrate", options: ["Concrete", "Stud", "Other"] },
       { key: "description", label: "Assembly notes", type: "textarea" },
       { key: "layers", label: "Layers / construction", type: "textarea" },
     ];
@@ -41,6 +45,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     ];
   if (kind === "hardware")
     return [
+      { key: "componentSelection", label: "Selected Component", options: options("Hardware components"), catalogOnly: true },
       { key: "group", label: "Hardware group", required: true },
       { key: "installCategory", label: "Installation category", options: ["Lever / lock", "Closer", "Panic hardware", "Weatherstrip / sweep", "Kick plate", "Threshold / transition", "Other"] },
       { key: "brand", label: "Brand", options: options("Hardware brands") },
@@ -51,6 +56,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
         options: options("Hardware components"),
         required: true,
       },
+      { key: "finish", label: "Finish" },
       {
         key: "qty",
         label: "Quantity per opening",
@@ -93,8 +99,9 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     { key: "frameMaterial", label: "Frame material" },
     { key: "frameFinish", label: "Frame finish" },
     { key: "frameCutsheet", label: "Frame cutsheet (blank = automatic match)", options: options("Frame cutsheets") },
-    { key: "anchor", label: "Anchor", options: options("Anchors") },
-    { key: "anchorQty", label: "Anchors per frame", type: "number" },
+    { key: "mountingMethod", label: "Mounting Method", options: options("Mounting Methods"), catalogOnly: true },
+    { key: "anchor", label: "Anchor", options: anchorOptions(c), catalogOnly: true },
+    { key: "anchorQty", label: "Anchor Qty", type: "number" },
     { key: "qty", label: "Source quantity / note" },
     { key: "pieceRateHours", label: "Frame piece-rate credit (hours)", type: "number" },
     { key: "pr", label: "P.R. / special requirements" },

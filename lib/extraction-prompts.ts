@@ -2,7 +2,7 @@ export const extractionPromptDefaults = {
   walls: "Look for wall types, partition types, and assembly details. Preserve the printed partition code. Keep finished wall thickness separate from ordered frame or jamb depth.",
   doorTypes: "Preserve the architect's door type codes. HM means hollow metal, GL means glass, HM with GL is a hollow-metal leaf with a window, and AL means aluminum. Aluminum storefront assemblies are outside the usual scope. Preserve the source description and flag uncertain scope for review.",
   hardware: "Read hardware sets as reusable groups. Do not invent a group or quantity for an opening without a hardware schedule. Preserve model numbers, finishes, and any by-others notes.",
-  frames: "Read the opening mark, opening dimensions, wall reference and frame type from printed evidence. Preserve cased openings and window frames as frame-only when explicitly identified. Flag uncertain wall associations.",
+  frames: "Read opening identifiers, dimensions, frame types and documented handing. Use the names and descriptions of workspace options when selecting frame brands and matching choices. Associate walls with the actual opening across aligned views. Leave Mounting Method blank. Use the checked Standard anchor. Use 6 anchors at or below 7 feet and 8 above 7 feet. Use the opening fire rating or the linked door type rating. Follow printed hardware group assignments. Preserve frame-only openings.",
   doors: "Identify the door type and hardware set from the schedule. Distinguish paired leaves and leaf dimensions from overall opening dimensions. Do not assume architect-specific codes have the same meaning across projects.",
 } as const;
 

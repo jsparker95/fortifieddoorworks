@@ -7,7 +7,7 @@ export const extractionSchema = z.object({
   relevantPages: z.array(z.object({ page: z.number(), section: z.string(), reason: z.string(), confidence: z.number() })),
   walls: z.array(z.object({ code: z.string(), description: z.string(), finishedThickness: z.string(), layers: z.array(z.string()), sourcePage: z.number(), evidence: z.string(), confidence: z.number() })),
   doorTypes: z.array(z.object({ code: z.string(), description: z.string(), material: z.string(), manufacturer: z.string(), windowOrLouver: z.string(), fireRating: z.string(), width: z.string(), height: z.string(), sourcePage: z.number(), evidence: z.string(), confidence: z.number() })),
-  openings: z.array(z.object({ mark: z.string(), room: z.string(), width: z.string(), height: z.string(), handing: z.string(), doorType: z.string(), frameType: z.string(), wallType: z.string(), hardwareGroup: z.string(), fireRating: z.string(), quantity: z.string(), sourcePage: z.number(), evidence: z.string(), confidence: z.number() })),
+  openings: z.array(z.object({ mark: z.string(), room: z.string(), width: z.string(), height: z.string(), handing: z.string(), doorType: z.string(), frameType: z.string(), frameBrand: z.string().optional(), wallType: z.string(), hardwareGroup: z.string(), fireRating: z.string(), quantity: z.string(), sourcePage: z.number(), evidence: z.string(), confidence: z.number() })),
   doorwayObservations: z.array(z.object({
     mark: z.string(), sourcePage: z.number(),
     boundingBox: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
