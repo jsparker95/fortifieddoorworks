@@ -46,9 +46,9 @@ test("component sorting keeps groups together and marks the boundaries without b
   const rows = [
     { id: "1", group: "G1", component: "Z" },
     { id: "2", group: "G2", component: "B" },
-    { id: "3", group: "G1", component: "A" },
+    { id: "3", group: " g1 ", component: "A" },
   ];
-  assert.deepEqual(groupHardwareRows(rows, { key: "component", direction: "asc" }).map(({ row, band, startsGroup }) => [row.id, band, startsGroup]), [
-    ["3", 0, true], ["1", 0, false], ["2", 1, true],
+  assert.deepEqual(groupHardwareRows(rows, { key: "component", direction: "asc" }).map(({ row, groupKey, band, startsGroup }) => [row.id, groupKey, band, startsGroup]), [
+    ["3", "g1", 0, true], ["1", "g1", 0, false], ["2", "g2", 1, true],
   ]);
 });

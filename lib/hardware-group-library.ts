@@ -102,8 +102,8 @@ export function groupHardwareRows(rows: Row[], sort: { key: string; direction: "
     String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" });
   const direction = sort.direction === "asc" ? 1 : -1;
   return [...groups.entries()].sort(([a], [b]) => compare(a, b) * (sort.key === "group" ? direction : 1))
-    .flatMap(([, rows], index) => {
+    .flatMap(([groupKey, rows], index) => {
       if (sort.key !== "group") rows.sort((a, b) => compare(a[sort.key], b[sort.key]) * direction);
-      return rows.map((row, rowIndex) => ({ row, band: index % 2, startsGroup: rowIndex === 0 }));
+      return rows.map((row, rowIndex) => ({ row, groupKey, band: index % 2, startsGroup: rowIndex === 0 }));
     });
 }

@@ -9,18 +9,21 @@ export function InfiniteRecordTable<T>({
   className,
   label,
   describedBy,
+  formatStatus,
   children,
 }: {
   rows: T[];
   className: string;
   label: string;
   describedBy?: string;
+  formatStatus?: (visibleRows: T[]) => string;
   children: (visibleRows: T[]) => ReactNode;
 }) {
   const [limit, setLimit] = useState(RECORD_BATCH_SIZE);
   const lastScrollTop = useRef(0);
   const count = Math.min(limit, rows.length);
   const hasMore = count < rows.length;
+  const visibleRows = rows.slice(0, count);
 
   return <>
     <div
@@ -40,10 +43,10 @@ export function InfiniteRecordTable<T>({
         }
       }}
     >
-      {children(rows.slice(0, count))}
+      {children(visibleRows)}
     </div>
     <div className="record-scroll-status" role="status" aria-live="polite" aria-atomic="true">
-      Showing {count} of {rows.length} records{hasMore ? " · Scroll down for more" : ""}
+      {formatStatus ? formatStatus(visibleRows) : `Showing ${count} of ${rows.length} records`}{hasMore ? " · Scroll down for more" : ""}
     </div>
   </>;
 }
