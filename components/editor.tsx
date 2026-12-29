@@ -129,6 +129,13 @@ export function Editor({
                   <option value="">Select {f.label.toLowerCase()}</option>
                   {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
+              ) : f.catalogOnly && f.options ? (
+                <select value={String(row[f.key] ?? "")} required={f.required}
+                  onChange={event => changeChoice(f.key, event.target.value)}>
+                  <option value="">{f.options.length ? `Select ${f.label.toLowerCase()}` : "Add options in Settings"}</option>
+                  {!!row[f.key] && !f.options.includes(String(row[f.key])) && <option value={String(row[f.key])}>{String(row[f.key])}</option>}
+                  {f.options.map(option => <option key={option} value={option}>{option}</option>)}
+                </select>
               ) : f.key === "group" && f.options && (f.options.length > 0 || row.group) ? (
                 <select value={String(row.group ?? "")} required={f.required}
                   onChange={event => changeChoice(f.key, event.target.value)}>

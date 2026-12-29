@@ -8,6 +8,7 @@ import {
 test("settings section query restores categories using stable slugs", () => {
   assert.equal(settingsCategoryFromSearch("?section=door-materials"), "Door materials");
   assert.equal(settingsCategoryFromSearch("?section=hardware-components"), "Hardware components");
+  assert.equal(settingsCategoryFromSearch("?section=mounting-methods"), "Mounting Methods");
 });
 
 test("invalid settings sections fall back to Door brands", () => {

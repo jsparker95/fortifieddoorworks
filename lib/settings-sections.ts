@@ -9,6 +9,7 @@ export const settingsCategories = [
   "Frame types",
   "Frame cutsheets",
   "Anchors",
+  "Mounting Methods",
   "Hardware brands",
   "Hardware components",
   "Hardware Groups",
