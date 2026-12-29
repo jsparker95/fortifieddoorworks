@@ -15,8 +15,17 @@ export const extractionPromptLabels: Record<ExtractionPromptTask, string> = {
 
 export const extractionPromptTasks = Object.keys(extractionPromptDefaults) as ExtractionPromptTask[];
 
+const planTypeNamingRules: Partial<Record<ExtractionPromptTask, string>> = {
+  walls: "Use the printed wall type label or number. Omit project and building names and drawing detail bubbles.",
+  doorTypes: "Use the printed door type code (e.g. DT-2). Omit project and building names.",
+};
+
 export function extractionPromptContext(kind: string, prompts: readonly Pick<ExtractionPrompt, "task" | "instructions">[]) {
   const tasks: ExtractionPromptTask[] = kind === "walls" ? ["walls"] : kind === "types" ? ["doorTypes"]
     : kind === "hardware" ? ["hardware"] : kind === "doors" ? ["frames", "doors"] : kind === "plan" ? ["frames"] : [];
-  return tasks.map((task) => `${extractionPromptLabels[task]}: ${prompts.find((prompt) => prompt.task === task)?.instructions ?? extractionPromptDefaults[task]}`).join("\n");
+  return tasks.map((task) => {
+    const instructions = prompts.find((prompt) => prompt.task === task)?.instructions ?? extractionPromptDefaults[task];
+    const rule = planTypeNamingRules[task];
+    return `${extractionPromptLabels[task]}: ${instructions}${rule && !instructions.includes(rule) ? `\n${rule}` : ""}`;
+  }).join("\n");
 }

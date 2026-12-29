@@ -1,4 +1,4 @@
-import type { Kind, Row } from "@/lib/types";
+import type { Kind, PhaseContent, Row } from "@/lib/types";
 import { hardwareSetKey } from "./references";
 import { sameHardwareSourceLine } from "./hardware-evidence";
 
@@ -16,6 +16,52 @@ const sourcePage = (row: Candidate) => Math.max(1, Number(row.sourcePage) || 1);
 
 function stablePart(value: string) {
   return value.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+}
+
+function typeLabelParts(row: Row) {
+  const name = stringValue(row.name);
+  const building = stringValue(row.sourceBuilding);
+  const prefix = row.sourceDocumentId && building ? `${building} / ` : "";
+  const short = prefix && name.startsWith(prefix) ? name.slice(prefix.length).trim() : name;
+  return { name, short, qualified: `${prefix}${short}` };
+}
+
+export function qualifiedTypeLabel(row: Row) {
+  return typeLabelParts(row).qualified;
+}
+
+/** Use the drawing's labels in the phase and keep distinct building definitions addressable. */
+export function usePlanTypeLabels(data: PhaseContent): PhaseContent {
+  function labels(rows: Row[]) {
+    const definitions = rows.map(typeLabelParts);
+    const owners = new Map<string, Set<string>>();
+    for (const { short, qualified } of definitions) {
+      const key = stablePart(short);
+      const names = owners.get(key) || new Set<string>();
+      names.add(stablePart(qualified));
+      owners.set(key, names);
+    }
+    const references = new Map<string, string>();
+    const namedRows = rows.map((row, index) => {
+      const { name, short, qualified } = definitions[index];
+      const label = short && owners.get(stablePart(short))?.size === 1 ? short : name;
+      if (label && qualified !== label) references.set(stablePart(qualified), label);
+      return label === name ? row : { ...row, name: label };
+    });
+    return { namedRows: namedRows.some((row, index) => row !== rows[index]) ? namedRows : rows, references };
+  }
+  const walls = labels(data.walls);
+  const doorTypes = labels(data.doorTypes);
+  return {
+    ...data,
+    walls: walls.namedRows,
+    doorTypes: doorTypes.namedRows,
+    openings: data.openings.map(row => {
+      const wall = walls.references.get(stablePart(stringValue(row.wall)));
+      const doorType = doorTypes.references.get(stablePart(stringValue(row.doorType)));
+      return wall || doorType ? { ...row, ...(wall ? { wall } : {}), ...(doorType ? { doorType } : {}) } : row;
+    }),
+  };
 }
 
 function candidateName(kind: Kind, row: Candidate) {
@@ -116,7 +162,7 @@ export function mergePhaseCandidateRows(existing: Row[], incoming: Row[]): Row[]
     const key = candidate.sourceCandidateKey;
     const index = key ? next.findIndex((row) => row.sourceCandidateKey === key || (
       (row.sourcePlaceholder === true || candidate.sourcePlaceholder === true) && row.sourceDocumentId === candidate.sourceDocumentId
-      && String(key).includes(":doorTypes:") && String(row.sourceCandidateKey).includes(":doorTypes:") && row.name === candidate.name
+      && String(key).includes(":doorTypes:") && String(row.sourceCandidateKey).includes(":doorTypes:") && qualifiedTypeLabel(row) === qualifiedTypeLabel(candidate)
     ) || (
       String(key).includes(":hardware:") && String(row.sourceCandidateKey).includes(":hardware:")
       && row.sourceDocumentId === candidate.sourceDocumentId && row.sourcePage === candidate.sourcePage
