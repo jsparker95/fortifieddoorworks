@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Field } from "@/lib/fields";
 import { Row } from "@/lib/types";
+import { HardwareGroupOptions } from "./hardware-group-options";
 function PlanSourceDetails({ source }: { source: Row }) {
   const notes = String(source.scheduleNotes || "");
   const leaves = String(source.leafCount || "");
@@ -127,6 +128,12 @@ export function Editor({
                   onChange={(event) => changeChoice(f.key, event.target.value)}>
                   <option value="">Select {f.label.toLowerCase()}</option>
                   {choices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              ) : f.key === "group" && f.options && (f.options.length > 0 || row.group) ? (
+                <select value={String(row.group ?? "")} required={f.required}
+                  onChange={event => changeChoice(f.key, event.target.value)}>
+                  <option value="">Select {f.label.toLowerCase()}</option>
+                  <HardwareGroupOptions values={f.options} scopes={f.groupScopes ?? []} current={String(row.group ?? "")} />
                 </select>
               ) : f.options ? (
                 <>

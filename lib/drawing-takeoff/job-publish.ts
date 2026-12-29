@@ -19,6 +19,7 @@ import { applyPhaseWrite, type PhaseWritePlan } from "./phase-write";
 import { mapAnalysisToPhaseRows, mergePhaseCandidateRows, phaseCandidateKey } from "./phase-import";
 import { loadJob, listExtractionTasks, readIndex, updateJob, PUBLICATION_VERSION } from "./job-store";
 import type { Kind, ProjectPhase } from "../types";
+import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "../project-hardware-groups";
 import {catalogOpeningKey} from './annotation-candidates';
 import {printedReviewCandidates} from './printed-review-candidates';
 
@@ -203,15 +204,16 @@ export async function publishProgress(jobId: string, final = false) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
-      const { data: project, error: readError } = await db.from("projects").select("data,version").eq("id", job.project_id).single();
+      const { data: project, error: readError } = await db.from("projects").select("name,building,data,version").eq("id", job.project_id).single();
       if (readError || !project) throw new Error("The project was removed before draft rows could be saved.");
       const phases = project.data.phases as ProjectPhase[];
       const phase = phases?.find(row => row.id === job.phase_id);
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
-      const result = applyPhaseWrite(phase.data, additions, plan, jobId);
+      const result = applyPhaseWrite(phase.data, applyHardwareGroupAliases(phase.data, additions), plan, jobId);
       if (result.changed) {
-        const next = { ...project.data, phases: phases.map(row => row.id === phase.id ? { ...row, data: result.data } : row),
-          ...(project.data.activePhaseId === phase.id ? result.data : {}) };
+        const next = withUniqueHardwareGroups({ ...project.data, phases: phases.map(row => row.id === phase.id ? { ...row, data: result.data } : row),
+          ...(project.data.activePhaseId === phase.id ? result.data : {}) },
+          { projectName: project.name, projectBuilding: project.building, editedPhaseId: phase.id });
         const { data: written, error: writeError } = await db.from("projects").update({ data: next }).eq("id", job.project_id).eq("version", project.version).select("id").maybeSingle();
         if (writeError) throw writeError;
         if (!written) continue;
@@ -236,13 +238,13 @@ export async function publishProgress(jobId: string, final = false) {
     const additions = mapAnalysisToPhaseRows(document.id, phaseAnalysis);
     let saved = false;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
-      const { data: project, error: readError } = await db.from("projects").select("data,version").eq("id", job.project_id).single();
+      const { data: project, error: readError } = await db.from("projects").select("name,building,data,version").eq("id", job.project_id).single();
       if (readError || !project) throw new Error("The project was removed before draft rows could be saved.");
       const phases = project.data.phases as ProjectPhase[];
       const phase = phases?.find(row => row.id === job.phase_id);
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
       const updated = { ...phase, data: { ...phase.data } };
-      for (const [kind, incoming] of Object.entries(additions)) {
+      for (const [kind, incoming] of Object.entries(applyHardwareGroupAliases(phase.data, additions))) {
         const names = new Set((incoming || []).map(row => row.name));
         const existing = (phase.data[kind as Kind] || []).filter(row => !(row.sourceDocumentId === document.id && row.reviewState === "ai-draft" && (
           (kind === "openings" && obsoletePages.has(`${row.countSource === "plan-symbol" ? "plan" : "doors"}:${row.sourcePage}`))
@@ -257,11 +259,12 @@ export async function publishProgress(jobId: string, final = false) {
         const incomingKeys = new Set((incoming || []).map(row => row.sourceCandidateKey));
         updated.data[kind as Kind] = mergePhaseCandidateRows(existing, incoming || []).filter(row => !(kind === "hardware"
           && row.sourceDocumentId === document.id && row.reviewState === "ai-draft"
-          && groundedHardwareSets.has(`${row.sourcePage}:${hardwareSetKey(String(row.group || ""))}`)
+          && groundedHardwareSets.has(`${row.sourcePage}:${hardwareSetKey(String(row.sourceHardwareGroup ?? row.group ?? ""))}`)
           && !incomingKeys.has(row.sourceCandidateKey)));
       }
-      const next = { ...project.data, phases: phases.map(row => row.id === phase.id ? updated : row),
-        ...(project.data.activePhaseId === phase.id ? updated.data : {}) };
+      const next = withUniqueHardwareGroups({ ...project.data, phases: phases.map(row => row.id === phase.id ? updated : row),
+        ...(project.data.activePhaseId === phase.id ? updated.data : {}) },
+        { projectName: project.name, projectBuilding: project.building, editedPhaseId: phase.id });
       const { data: written, error: writeError } = await db.from("projects").update({ data: next }).eq("id", job.project_id).eq("version", project.version).select("id").maybeSingle();
       if (writeError) throw writeError;
       saved = !!written;

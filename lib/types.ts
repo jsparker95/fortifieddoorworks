@@ -65,6 +65,8 @@ export type PhaseContent = {
   doorTypes: Row[];
   hardware: Row[];
   openings: Row[];
+  /** Prior source group references mapped to their assigned project-wide IDs. */
+  hardwareGroupAliases?: Record<string, string>;
   milestones: Record<string, Record<string, string>>;
   references: Row[];
   links: string[];

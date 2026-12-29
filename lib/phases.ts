@@ -1,4 +1,5 @@
 import { fulfillmentFields } from "./project-fulfillment";
+import { withUniqueHardwareGroups } from "./project-hardware-groups";
 import {
   Kind,
   Row,
@@ -15,6 +16,7 @@ const contentFrom = (data: Partial<ProjectData>): PhaseContent => ({
   doorTypes: Array.isArray(data.doorTypes) ? data.doorTypes : [],
   hardware: Array.isArray(data.hardware) ? data.hardware : [],
   openings: Array.isArray(data.openings) ? data.openings : [],
+  hardwareGroupAliases: data.hardwareGroupAliases,
   milestones: data.milestones || {},
   references: Array.isArray(data.references) ? data.references : [],
   links: Array.isArray(data.links) ? data.links : [],
@@ -68,14 +70,14 @@ export function normalizeProject(project: Project): Project {
   const selected = phases.find((phase) => phase.id === data.activePhaseId) || phases[0];
   return {
     ...project,
-    data: {
+    data: withUniqueHardwareGroups({
       ...(selected?.data || emptyPhaseContent()),
       ...fulfillmentFields(data),
       closeoutLetter: data.closeoutLetter,
       phases,
       activePhaseId: selected?.id || "",
       phaseHistory: Array.isArray(data.phaseHistory) ? data.phaseHistory : [],
-    },
+    }, { projectName: project.name, projectBuilding: project.building }),
   };
 }
 
@@ -149,7 +151,7 @@ export function selectPhase(project: Project, phaseId: string): Project {
 }
 
 /** Keep the selected phase's editable data and its persisted phase record in sync. */
-export function persistActivePhase(data: ProjectData): ProjectData {
+export function persistActivePhase(data: ProjectData, projectName = "", projectBuilding = ""): ProjectData {
   if (Array.isArray(data.phases) && data.phases.length === 0)
     return {
       ...emptyPhaseContent(),
@@ -166,14 +168,14 @@ export function persistActivePhase(data: ProjectData): ProjectData {
         phase.id === current.id ? { ...phase, data: content } : phase,
       )
     : [{ ...current, data: content }];
-  return {
+  return withUniqueHardwareGroups({
     ...content,
     ...fulfillmentFields(data),
     closeoutLetter: data.closeoutLetter,
     phases,
     activePhaseId: current.id,
     phaseHistory: data.phaseHistory || [],
-  };
+  }, { projectName, projectBuilding, editedPhaseId: current.id });
 }
 
 export function makeSplit(
@@ -182,7 +184,7 @@ export function makeSplit(
   secondName: string,
   secondOpeningIds: string[],
 ): Project {
-  const data = persistActivePhase(project.data);
+  const data = persistActivePhase(project.data, project.name, project.building);
   const source = activePhase(data);
   const selected = new Set(secondOpeningIds);
   if (source.data.openings.length > 1 && (!selected.size || selected.size === source.data.openings.length))
@@ -236,13 +238,13 @@ export function makeSplit(
   };
   return {
     ...project,
-    data: {
+    data: withUniqueHardwareGroups({
       ...second.data,
       ...fulfillmentFields(data),
-    closeoutLetter: data.closeoutLetter,
+      closeoutLetter: data.closeoutLetter,
       phases,
       activePhaseId: second.id,
       phaseHistory: [...(data.phaseHistory || []), event],
-    },
+    }, { projectName: project.name, projectBuilding: project.building, editedPhaseId: secondId }),
   };
 }

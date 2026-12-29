@@ -95,15 +95,26 @@ test("AI draft rows stay out of takeoff until reviewed", () => {
   d.walls[0].reviewState = "ai-draft";
   d.doorTypes[0].reviewState = "ai-draft";
   d.hardware[0].reviewState = "ai-draft";
+  d.openings.push(
+    { id: "unnamed", group: "1", deleted: false, qty: 10 },
+    { id: "deleted", name: "102", group: "1", deleted: true },
+    { id: "different-group", name: "103", group: "2", reviewState: "ai-draft" },
+  );
   const r = derive(d);
   assert.equal(r.frames.length, 0);
   assert.equal(r.doors.length, 0);
   assert.equal(r.hardwareTakeoff.length, 0);
-  assert.deepEqual(hardwareReviewRows(d, r.hardware).map((row) => row.id), ["h"]);
-  assert.equal(hardwareReviewRows(d, r.hardware)[0].reviewState, "ai-draft");
+  const [draftRow] = hardwareReviewRows(d);
+  assert.equal(draftRow.id, "h");
+  assert.equal(draftRow.reviewState, "ai-draft");
+  assert.equal(draftRow.frameCount, 2);
+  assert.equal(draftRow.lineQty, 6);
+  assert.equal(d.hardware[0].reviewState, "ai-draft");
   d.hardware[0].reviewState = "human-reviewed";
-  const reviewed = derive(d);
-  assert.deepEqual(hardwareReviewRows(d, reviewed.hardware).map((row) => row.id), ["h"]);
+  const [reviewedRow] = hardwareReviewRows(d);
+  assert.equal(reviewedRow.frameCount, 2);
+  assert.equal(reviewedRow.lineQty, 6);
+  assert.equal(derive(d).hardware[0].frameCount, 0);
 });
 test("groups are not limited to 57 and progress follows stable opening ids", () => {
   const d = sample();

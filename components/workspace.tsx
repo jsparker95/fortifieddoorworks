@@ -66,9 +66,11 @@ import {
   replacePhaseRow,
 } from "@/lib/phases";
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
+import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "@/lib/project-hardware-groups";
 import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
+import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "@/lib/hardware-group-id";
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { HardwareVeHelp } from "./hardware-ve-help";
 import { HardwareGroupSettings } from "./hardware-group-settings";
@@ -76,6 +78,7 @@ import type { AddHardwareGroup } from "./hardware-group-picker";
 import { PhaseHardwareGroups } from "./phase-hardware-groups";
 import { addHardwareGroup, groupHardwareRows } from "@/lib/hardware-group-library";
 import { Editor } from "./editor";
+import { HardwareGroupOptions } from "./hardware-group-options";
 import { canIssueCloseoutLetter, emptyCloseoutLetter } from "@/lib/contractor-documents";
 import { CloseoutPacketBuilder } from "./closeout-packet-builder";
 import { fulfillmentProgress, fulfillmentApplies, fulfillmentItemForStage, phaseInvoiceState, visibleFulfillmentStages } from "@/lib/fulfillment-progress";
@@ -538,6 +541,12 @@ export default function Workspace() {
     () => active && phaseDetail ? phaseScheduleRows(active.data) : null,
     [active, phaseDetail],
   );
+  const groupScopes = useMemo(() => active
+    ? hardwareGroupScopes(active.data, active.name, activePhase(active.data).name)
+    : [], [active]);
+  const knownHardwareGroups = useMemo(() => active
+    ? [...active.data.hardware, ...active.data.openings].map(row => str(row.group))
+    : [], [active]);
   const reviewCounts = useMemo(() => active ? phaseReviewCounts(active.data) : null, [active]);
   const summaries = useMemo(
     () =>
@@ -627,7 +636,7 @@ export default function Workspace() {
     setNotice("");
   }
   function updateData(data: ProjectData) {
-    if (active) update({ ...active, data: persistActivePhase(data) });
+    if (active) update({ ...active, data: persistActivePhase(data, active.name, active.building) });
   }
   async function refreshExtractedProject(projectId: string, phaseId?: string) {
     const before = activeRef.current;
@@ -647,11 +656,17 @@ export default function Workspace() {
     if (!phase) throw new Error("The selected phase is no longer available.");
     const updated = addHardwareGroup(phase.data, template, groupId, openingId);
     if (updated === phase.data) return;
-    const next = { ...project, data: {
+    const assignedGroup = updated.openings.find(row => row.id === openingId)?.group
+      ?? updated.hardware[phase.data.hardware.length]?.group;
+    if (assignedGroup && data.phases?.some(item => item.id !== phaseId &&
+      [...item.data.hardware, ...item.data.openings].some(row => same(row.group, assignedGroup)))) {
+      throw new Error(`Hardware group ID ${assignedGroup} is already used in another phase. Enter a different ID.`);
+    }
+    const next = { ...project, data: withUniqueHardwareGroups({
       ...data,
       ...(data.activePhaseId === phaseId ? updated : {}),
       phases: data.phases?.map(item => item.id === phaseId ? { ...item, data: updated } : item),
-    } };
+    }, { projectName: project.name, projectBuilding: project.building, editedPhaseId: phaseId }) };
     update(next);
     if (!await saveProject(next)) throw new Error("The group could not be saved. Resolve the project’s save error and retry.");
   }
@@ -1046,7 +1061,7 @@ export default function Workspace() {
     try {
       const draft = {
         ...projectToSave,
-        data: persistActivePhase(projectToSave.data),
+        data: persistActivePhase(projectToSave.data, projectToSave.name, projectToSave.building),
       };
       let saved: Project;
       if (demo)
@@ -1137,6 +1152,14 @@ export default function Workspace() {
         return;
       }
     } else if (typeof rawValue === "string") value = rawValue.trim();
+    if (kind === "hardware" && columnKey === "group") {
+      try {
+        value = resolveHardwareGroupId(str(value), knownHardwareGroups, groupScopes, str(original.group));
+      } catch (error) {
+        setError(message(error));
+        return;
+      }
+    }
     if (field?.required && !String(value).trim()) {
       setError(`${field.label} is required.`);
       return;
@@ -1154,7 +1177,7 @@ export default function Workspace() {
       setError("Choose both an alternate brand and component before using alternate hardware.");
       return;
     }
-    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow)) };
+    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow), active.name, active.building) };
     setError("");
     update(next);
     await saveProject(next);
@@ -1328,6 +1351,7 @@ export default function Workspace() {
       fields: fields(kind, active.data, catalogs, vendors).filter((field) => !doorView ||
         ["doorType", "group", "fire", "doorMaterial", "doorFinish", "doorThickness", "pr", "notes"].includes(field.key))
         .map((field) => {
+          if (kind === "openings" && field.key === "group") return { ...field, groupScopes };
           if (kind !== "doorTypes" || field.key !== "material") return field;
           const brands = ["", ...catalogs.filter((entry) => entry.category === "Door brands").map((entry) => entry.value)];
           const choices = Object.fromEntries(brands.map((brand) => {
@@ -1338,8 +1362,16 @@ export default function Workspace() {
           }));
           return { ...field, dependsOn: { key: "brand", choices } };
         }),
-      initial,
+      initial: kind === "hardware" ? { ...initial, group: hardwareGroupLabel(initial.group, groupScopes) } : initial,
       save: (r) => {
+        if (kind === "hardware") {
+          try {
+            r = { ...r, group: resolveHardwareGroupId(str(r.group), knownHardwareGroups, groupScopes, str(row?.group)) };
+          } catch (error) {
+            setError(message(error));
+            return;
+          }
+        }
         if (!r.supplier && kind === "hardware") r.supplier = defaultVendor?.name || "";
         if (kind === "openings") {
           const frameVendor = supplierFor("openings", r, active.data, vendors);
@@ -1812,6 +1844,8 @@ export default function Workspace() {
   function bulk(kind: Kind) {
     if (!active) return;
     const fs = fields(kind, active.data, catalogs, vendors);
+    const groupScope: Field = { key: "groupScope", label: "Hardware group scope" };
+    const importFields = kind === "openings" || kind === "hardware" ? [...fs, groupScope] : fs;
     setError("");
     setEdit({
       title: "Paste " + kind + " rows",
@@ -1832,7 +1866,7 @@ export default function Workspace() {
           if (parsed.length < 2)
             throw new Error("Include a header row and at least one data row.");
           const heads = parsed[0].map((h) => {
-            const f = fs.find(
+            const f = importFields.find(
               (f) =>
                 f.key.toLowerCase() === h.trim().toLowerCase() ||
                 f.label.toLowerCase() === h.trim().toLowerCase(),
@@ -1866,9 +1900,21 @@ export default function Workspace() {
                 throw new Error(
                   `Row ${i + 2}: ${f.label} must be a non-negative number.`,
                 );
-              if (f.options?.length && value && !f.options.includes(value))
+              if (f.key !== "group" && f.options?.length && value && !f.options.includes(value))
                 throw new Error(`Row ${i + 2}: unknown ${f.label}: ${value}`);
             });
+            if (row.group) {
+              const scope = str(row.groupScope);
+              const group = str(row.group);
+              row.group = row.groupScope === undefined
+                ? resolveHardwareGroupId(group, knownHardwareGroups, groupScopes)
+                : scopedHardwareGroup(group, scope);
+              if (scope) row.hardwareGroupScope = scope;
+              const options = fs.find(field => field.key === "group")?.options;
+              if (options?.length && !options.includes(str(row.group)))
+                throw new Error(`Row ${i + 2}: unknown hardware group: ${hardwareGroupLabel(row.group, groupScopes)}`);
+            }
+            delete row.groupScope;
             for (const f of fs)
               if (f.required && (row[f.key] === undefined || row[f.key] === ""))
                 throw new Error(`Row ${i + 2}: ${f.label} is required.`);
@@ -1906,11 +1952,16 @@ export default function Workspace() {
   function exportRows(kind: Kind) {
     if (!active) return;
     const fs = fields(kind, active.data, catalogs, vendors);
+    const hasGroupScope = fs.some(f => f.key === "group") &&
+      active.data[kind].some(row => splitHardwareGroup(row.group, groupScopes).scope);
     const content = [
-      fs.map((f) => csvCell(f.key)).join(","),
-      ...active.data[kind].map((r) =>
-        fs.map((f) => csvCell(r[f.key])).join(","),
-      ),
+      [...fs.map(f => csvCell(f.key)), ...(hasGroupScope ? ["groupScope"] : [])].join(","),
+      ...active.data[kind].map(row => {
+        const { id, scope } = splitHardwareGroup(row.group, groupScopes);
+        const values = fs.map(f => csvCell(f.key === "group" ? id : row[f.key]));
+        if (hasGroupScope) values.push(csvCell(scope));
+        return values.join(",");
+      }),
     ].join("\r\n");
     const url = URL.createObjectURL(
       new Blob([content], { type: "text/csv;charset=utf-8" }),
@@ -1979,7 +2030,7 @@ export default function Workspace() {
         .includes(tableQuery.toLowerCase()),
     );
     const sorted: { row: Row; groupKey?: string; band?: number; startsGroup: boolean }[] = kind === "hardware"
-      ? groupHardwareRows(filtered.filter(row => [row.group, row.brand, row.component, row.qty, row.frameMod, row.doorMod, row.doorPrep, row.veBrand, row.veComponent].some(value => str(value).trim())), hardwareSort)
+      ? groupHardwareRows(filtered.filter(row => [row.group, row.brand, row.component, row.qty, row.frameMod, row.doorMod, row.doorPrep, row.veBrand, row.veComponent].some(value => str(value).trim())), hardwareSort, groupScopes)
       : filtered.map(row => ({ row, band: undefined, startsGroup: false }));
     const groupView = hardwareGroupViews[draftKey];
     const isGroupCollapsed = (groupKey?: string) => groupKey !== undefined &&
@@ -1999,21 +2050,32 @@ export default function Workspace() {
     const renderCell = (row: Row, { key, label, calculated }: ScheduleColumn) => {
       const value = row[key];
       const field = kind && !calculated ? draftFields.find((candidate) => candidate.key === key) : undefined;
+      const displayValue = key === "group" ? hardwareGroupLabel(value, groupScopes) : str(value);
       if (!kind || !field) {
-        const text = typeof value === "boolean" ? (value ? "Yes" : "No") : str(value);
+        const text = typeof value === "boolean" ? (value ? "Yes" : "No") : displayValue;
         return text ? <span className="phase-cell-value" title={text}>{text}</span> : <span className="faint">—</span>;
       }
       const choices = optionsForCell(row, field);
       if (field.type === "checkbox") return <input type="checkbox" aria-label={`Edit ${label}`} checked={!!value} disabled={busy} onChange={(event) => void saveGridCell(kind, row, key, event.target.checked)} />;
       const editorProps = {
         "aria-label": `Edit ${label}`,
-        title: String(value ?? "") || undefined,
+        title: displayValue || undefined,
         disabled: busy,
         defaultValue: String(value ?? ""),
         onBlur: (event: FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
           if (event.currentTarget.value !== String(value ?? "")) void saveGridCell(kind, row, key, event.currentTarget.value);
         },
       };
+      if (key === "group") {
+        if (choices) return <select key={`${row.id}:${key}:${str(value)}`} {...editorProps}>
+          <option value="">—</option>
+          <HardwareGroupOptions values={choices} scopes={groupScopes} current={str(value)} />
+        </select>;
+        return <input key={`${row.id}:${key}:${str(value)}`} {...editorProps} defaultValue={displayValue}
+          onBlur={event => {
+            if (event.currentTarget.value !== displayValue) void saveGridCell(kind, row, key, event.currentTarget.value);
+          }} />;
+      }
       if (field.type === "textarea") return <textarea key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} rows={1} />;
       if (choices) return <select key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps}><option value="">—</option>{!choices.includes(String(value)) && value ? <option value={String(value)}>{String(value)}</option> : null}{choices.map((option) => <option key={option} value={option}>{option}</option>)}</select>;
       return <input key={`${row.id}:${key}:${String(value ?? "")}`} {...editorProps} type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? 0 : undefined} step={field.type === "number" ? "any" : undefined} />;
@@ -2119,7 +2181,7 @@ export default function Workspace() {
                         <td colSpan={columns.length + 1}>
                           <button type="button" className="hardware-group-toggle" aria-expanded={!collapsed} onClick={() => toggleHardwareGroup(groupKey)}>
                             <ChevronRight size={14} aria-hidden="true" />
-                            {str(r.group).trim() || "Ungrouped hardware"}
+                            {hardwareGroupLabel(r.group, groupScopes) || "Ungrouped hardware"}
                           </button>
                         </td>
                       </tr>
@@ -2189,7 +2251,10 @@ export default function Workspace() {
                     return <td key={column.key} className={`inline-draft-cell${index === 0 ? " strong" : ""}`}>
                       {wideGrid && <span className="phase-cell-label">{column.label}</span>}
                       <div className="phase-cell-content">
-                      {field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
+                      {fieldKey === "group" && choices?.length ? <select aria-label={field.label} value={str(value)} disabled={busy}
+                        onChange={event => updateDraft(fieldKey, event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }}>
+                        <option value="">—</option><HardwareGroupOptions values={choices} scopes={groupScopes} current={str(value)} />
+                      </select> : field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
                         <input aria-label={field.label} type={field.type === "number" ? "number" : "text"} min={field.type === "number" ? 0 : undefined} step="any" list={choices ? listId : undefined} value={String(value ?? "")} disabled={busy} onChange={(event) => updateDraft(fieldKey, field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }} />
                         {choices && <datalist id={listId}>{choices.map((option) => <option key={option} value={option} />)}</datalist>}
                       </>}
@@ -2921,12 +2986,14 @@ export default function Workspace() {
                     const targetPhase = (data.phases || []).find((phase) => phase.id === phaseId);
                     if (!targetPhase) throw new Error("The selected phase could not be found.");
                     if (onlyIfEmpty && phaseHasTakeoffData(targetPhase.data)) return false;
+                    const assigned = applyHardwareGroupAliases(targetPhase.data, rows);
                     const phases = (data.phases || []).map((phase) => phase.id === phaseId ? {
-                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(rows).map(([kind, additions]) =>
+                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(assigned).map(([kind, additions]) =>
                         [kind, mergePhaseCandidateRows(phase.data[kind as Kind] || [], additions || [])])) },
                     } : phase);
                     const current = phases.find((phase) => phase.id === data.activePhaseId);
-                    const next = { ...active, data: { ...data, ...(current?.data || {}), phases } };
+                    const next = { ...active, data: withUniqueHardwareGroups({ ...data, ...(current?.data || {}), phases },
+                      { projectName: active.name, projectBuilding: active.building, editedPhaseId: phaseId }) };
                     update(next);
                     if (!await saveProject(next)) throw new Error("Draft entries are in this page, but the project could not be saved. Resolve the save error before leaving.");
                     return true;
@@ -3095,7 +3162,7 @@ export default function Workspace() {
                   )}
                   {table(
                     section === "Hardware"
-                      ? hardwareReviewRows(active.data, derived.hardware)
+                      ? hardwareReviewRows(active.data)
                       : active.data[kindNames[section]],
                     scheduleColumns[kindNames[section]],
                     kindNames[section],

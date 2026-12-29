@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { hardwareTemplateFields, suggestHardwareGroups, validTemplateLines, type HardwareGroupTemplate } from "@/lib/hardware-group-library";
+import { hardwareGroupLabel, hardwareGroupScopes } from "@/lib/hardware-group-id";
 import type { Row } from "@/lib/types";
 import { useHardwareGroupLibrary } from "./use-hardware-group-library";
 import styles from "./hardware-groups.module.css";
@@ -28,7 +29,9 @@ export function HardwareGroupPicker({ openings, onAdd, suggested = false }: {
   const matching = suggested ? suggestHardwareGroups(available, opening).slice(0, 8) : [];
   const otherGroups = available.filter(group => !matching.includes(group));
   const template = available.find(group => group.id === selectedGroup);
-  const id = groupId ?? String(opening?.group || (template ? [template.name, template.family, template.finish].filter(Boolean).join(" · ") : ""));
+  const groupScopes = hardwareGroupScopes({ openings });
+  const currentId = hardwareGroupLabel(opening?.group, groupScopes);
+  const id = groupId ?? (currentId || (template ? [template.name, template.family, template.finish].filter(Boolean).join(" · ") : ""));
   const complete = template && validTemplateLines(template.components, true);
   const groupLabel = (group: HardwareGroupTemplate) => [group.family, group.name, group.finish].filter(Boolean).join(" · ");
 
@@ -48,7 +51,8 @@ export function HardwareGroupPicker({ openings, onAdd, suggested = false }: {
     setSaving(true);
     try {
       await onAdd(template, id, opening?.id);
-      setMessage(opening ? `Added group ${id} and assigned it to ${opening.name}.` : `Added group ${id} to Hardware.`);
+      const label = hardwareGroupLabel(id, groupScopes);
+      setMessage(opening ? `Added group ${label} and assigned it to ${opening.name}.` : `Added group ${label} to Hardware.`);
       setSelectedGroup("");
       setGroupId(undefined);
     } catch (e) {
@@ -89,7 +93,7 @@ export function HardwareGroupPicker({ openings, onAdd, suggested = false }: {
             <small>{hardwareTemplateFields.slice(3).flatMap(([field, label]) => line[field] ? [`${label}: ${line[field]}`] : []).join(" · ")}</small>
           </li>)}
         </ul>
-        {opening?.group && opening.group !== id.trim() && <p>This changes the hardware group on opening {opening.name} from {opening.group} to {id.trim() || "the new group"}.</p>}
+        {currentId && currentId !== hardwareGroupLabel(id, groupScopes) && <p>This changes the hardware group on opening {opening?.name} from {currentId} to {hardwareGroupLabel(id, groupScopes) || "the new group"}.</p>}
         {!complete && <p>Fill in the missing component quantity in Settings before adding this group.</p>}
         <button type="button" className="button" disabled={saving || !complete || !id.trim()} onClick={() => void add()}>
           {saving ? "Saving…" : "Add reviewed group"}

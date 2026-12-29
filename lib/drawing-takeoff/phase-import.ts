@@ -64,7 +64,8 @@ export function mapPhaseCandidate(
     room: stringValue(row.room), width: stringValue(row.width), height: stringValue(row.height),
     doorType: stringValue(row.doorType),
     frameType: stringValue(row.frameType), wall: stringValue(row.wallType),
-    group: stringValue(row.hardwareGroup), fire: stringValue(row.fireRating), fireRating: stringValue(row.fireRating),
+    group: stringValue(row.hardwareGroup), sourceHardwareGroup: stringValue(row.hardwareGroup),
+    fire: stringValue(row.fireRating), fireRating: stringValue(row.fireRating),
     doorMaterial: stringValue(row.doorMaterial), doorFinish: stringValue(row.doorFinish),
     doorThickness: stringValue(row.doorThickness), frameMaterial: stringValue(row.frameMaterial), frameFinish: stringValue(row.frameFinish),
     qty: stringValue(row.quantity),
@@ -86,7 +87,8 @@ export function mapPhaseCandidate(
     fire: stringValue(row.fireRating), width: stringValue(row.width), height: stringValue(row.height),
   };
   return {
-    ...stamp, group: stringValue(row.group), component: stringValue(row.component || row.name),
+    ...stamp, group: stringValue(row.group), sourceHardwareGroup: stringValue(row.group),
+    component: stringValue(row.component || row.name),
     brand: stringValue(row.brand), qty: row.quantityKnown === false ? "" : Number(row.quantity) || 0,
     sourceHardwareLine: row.sourceHardwareLine === undefined ? undefined : stringValue(row.sourceHardwareLine),
     quantityKnown: row.quantityKnown !== false, sourceRequirement: row.sourceRequirement === true,
@@ -122,7 +124,7 @@ export function mergePhaseCandidateRows(existing: Row[], incoming: Row[]): Row[]
       && row.sourceDocumentId === candidate.sourceDocumentId && row.sourcePage === candidate.sourcePage
       && row.sourceBuilding === candidate.sourceBuilding
       && (row.sourceHardwareLine === undefined || candidate.sourceHardwareLine === undefined || row.sourceHardwareLine === candidate.sourceHardwareLine) && (row.component === candidate.component || sameHardwareSourceLine(row.sourceEvidence, candidate.sourceEvidence))
-      && hardwareSetKey(stringValue(row.group)) === hardwareSetKey(stringValue(candidate.group))
+      && hardwareSetKey(stringValue(row.sourceHardwareGroup ?? row.group)) === hardwareSetKey(stringValue(candidate.sourceHardwareGroup ?? candidate.group))
     )) : -1;
     if (index < 0) {
       next.push(candidate);
