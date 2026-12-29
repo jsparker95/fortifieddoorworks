@@ -37,7 +37,7 @@ import {
   X,
   Menu,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { readAll, supabase } from "@/lib/supabase";
 import { HARDWARE_DOCUMENT_BUCKET } from "@/lib/hardware-component-documents";
 import SettingCell from "./setting-cell";
 import { hasCatalogDocuments, catalogBrandCategory, cutsheetMatchCategory, documentCategories } from "@/lib/cutsheets";
@@ -46,7 +46,7 @@ import { DeleteTargetDialog, DeletionCleanup } from "./delete-target";
 import { cleanupDeletedFiles, pendingDeletionFiles } from "@/lib/deletion";
 import { AccessManagement } from "./access-management";
 import { canManageProduction, isWorkspaceRole, roleLabels, type WorkspaceRole } from "@/lib/access";
-import { applyCatalogField, catalogColumns, catalogFieldValue, filterCatalogs, filterAndSortHardwareComponents, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort, type HardwareComponentFilters, type HardwareComponentSort } from "@/lib/catalog-settings";
+import { applyCatalogField, catalogColumns, catalogFieldValue, filterCatalogs, filterAndSortHardwareComponents, sortCatalogs, catalogCreatedDate, catalogBrandId, hardwareComponentFields, type CatalogField, type CatalogSort, type HardwareComponentFilters, type HardwareComponentSort } from "@/lib/catalog-settings";
 import {
   Project,
   ProjectDocument,
@@ -79,6 +79,7 @@ import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scoped
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { HardwareVeHelp } from "./hardware-ve-help";
 import { HardwareGroupSettings } from "./hardware-group-settings";
+import { StandardHardwareGroupSettings } from "./standard-hardware-group-settings";
 import type { AddHardwareGroup } from "./hardware-group-picker";
 import { PhaseHardwareGroups } from "./phase-hardware-groups";
 import { addHardwareGroup, groupHardwareRows } from "@/lib/hardware-group-library";
@@ -112,7 +113,7 @@ import { DoorProductionForms } from "./door-production-forms";
 import { supplierFor } from "@/lib/vendors";
 import { parseTable, csvCell } from "@/lib/tabular";
 import { getProfileDisplayName, isValidAvatarFile } from "@/lib/profile";
-import { settingsCategories, settingsCategoryFromSearch, settingsSectionUrl, type SettingsCategory } from "@/lib/settings-sections";
+import { settingsCategories, settingsCategoryFromSearch, settingsSectionUrl, standardHardwareGroupCategories, type SettingsCategory } from "@/lib/settings-sections";
 import {
   compareProjects,
   matchesProjectColumns,
@@ -140,19 +141,6 @@ const kindNames: Record<string, Kind> = {
   "Door Types": "doorTypes",
   Hardware: "hardware",
 };
-async function readAll(table: string, order: string) {
-  const rows: unknown[] = [];
-  for (let start = 0; ; start += 500) {
-    const result = await supabase
-      .from(table)
-      .select("*")
-      .order(order)
-      .range(start, start + 499);
-    if (result.error) return { data: null, error: result.error };
-    rows.push(...result.data);
-    if (result.data.length < 500) return { data: rows, error: null };
-  }
-}
 const initials = (s: string) =>
   s
     .split(" ")
@@ -351,12 +339,15 @@ export default function Workspace() {
   const [mobile, setMobile] = useState(false),
     [tableQuery, setTableQuery] = useState(""),
     [cat, setCat] = useState<SettingsCategory>("Door brands");
-  const catalogAddLabel = cat === "Anchors" ? "Add anchor" : cat === "Mounting Methods" ? "Add mounting method" : "";
+  const groupCategorySettings = cat === standardHardwareGroupCategories;
+  const groupSettings = cat === "Hardware Groups" || cat === "Standard Hardware Groups";
+  const catalogAddLabel = groupCategorySettings ? "Add category" : cat === "Anchors" ? "Add anchor" : cat === "Mounting Methods" ? "Add mounting method" : "";
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogSort, setCatalogSort] = useState<CatalogSort>("value");
   const [hardwareFilters, setHardwareFilters] = useState<HardwareComponentFilters>({});
   const [hardwareColumnSort, setHardwareColumnSort] = useState<HardwareComponentSort>({ column: "Value", direction: "ascending" });
   const isHardwareSettings = cat === "Hardware components";
+  const catalogValueLabel = groupCategorySettings ? "Category name" : isHardwareSettings ? "Part Number" : cat + " value";
   const hasHardwareFilters = Object.values(hardwareFilters).some((term) => term.trim());
   const settingsColumns = catalogColumns(cat);
   const settingsBrandCategory = catalogBrandCategory(cat);
@@ -366,7 +357,7 @@ export default function Workspace() {
   const matchingCatalogs = filterCatalogs(catalogs, cat, hasCatalogDocuments(cat) ? catalogQuery : "");
   const visibleCatalogs = isHardwareSettings
     ? filterAndSortHardwareComponents(matchingCatalogs, settingsBrands, hardwareFilters, hardwareColumnSort)
-    : sortCatalogs(matchingCatalogs, catalogSort);
+    : sortCatalogs(matchingCatalogs, groupCategorySettings ? "value" : catalogSort);
   function updateCatalog(row: Pick<Catalog, "id"> & Partial<Catalog>) {
     setCatalogs((rows) => rows.map((existing) => existing.id === row.id ? { ...existing, ...row } : existing));
   }
@@ -1746,7 +1737,7 @@ export default function Workspace() {
         .from("catalogs")
         .update({ [field]: value })
         .eq("id", id)
-        .select("value, description")
+        .select("value, description, accessory, type, prep")
         .single();
       if (result.error) throw new Error(result.error.message);
       value = result.data[field] ?? "";
@@ -1758,6 +1749,7 @@ export default function Workspace() {
     type: "contractors" | "catalogs",
     row?: Contractor | Catalog,
   ) {
+    const categoryOnly = type === "catalogs" && groupCategorySettings;
     const fs: Field[] =
       type === "contractors"
         ? [
@@ -1766,20 +1758,23 @@ export default function Workspace() {
             { key: "email", label: "Email" },
             { key: "phone", label: "Phone" },
           ]
+        : categoryOnly ? [{ key: "value", label: "Name", required: true }]
         : [
             {
               key: "category",
               label: "Category",
-              options: settingsCategories.filter((category) => category !== "AI Prompts" && category !== "Project statuses"),
+              options: settingsCategories.filter((category) =>
+                !["AI Prompts", "Project statuses", "Hardware Groups", "Standard Hardware Groups", standardHardwareGroupCategories].includes(category)),
               required: true,
             },
             { key: "value", label: "Value", required: true },
             { key: "description", label: "Description", type: "textarea" },
+            ...hardwareComponentFields.map(([key, label]) => ({ key, label, visibleWhen: { key: "category", value: "Hardware components" } })),
             ...[...documentCategories, "Door materials"].filter((category) => catalogBrandCategory(category)).map((category) => ({ key: "brand", label: "Brand", options: catalogs.filter((brand) => brand.category === catalogBrandCategory(category)).map((brand) => brand.value), required: category !== "Door materials", visibleWhen: { key: "category", value: category } })),
             ...["Door cutsheets", "Frame cutsheets"].map((category) => ({ key: "match_value", label: category === "Door cutsheets" ? "Auto-match door material (optional)" : "Auto-match frame type (optional)", options: catalogs.filter((option) => option.category === cutsheetMatchCategory(category)).map((option) => option.value), visibleWhen: { key: "category", value: category } })),
           ];
     setEdit({
-      title: row
+      title: categoryOnly ? row ? "Edit category" : "Add category" : row
         ? "Edit record"
         : type === "contractors"
           ? "Add contractor"
@@ -1798,6 +1793,14 @@ export default function Workspace() {
             ["id", ...fs.filter((f) => f.key !== "brand").map((f) => f.key)].map((k) => [k, r[k] || ""]),
           );
           if (type === "catalogs") {
+            if (categoryOnly) {
+              payload.category = standardHardwareGroupCategories;
+              payload.description = "";
+            }
+            for (const [key] of hardwareComponentFields) {
+              if (r.category === "Hardware components") payload[key] = catalogFieldValue(key, String(r[key] ?? ""));
+              else delete payload[key];
+            }
             payload.value = catalogFieldValue("value", String(payload.value));
             payload.brand_id = catalogBrandCategory(String(r.category)) && (r.category !== "Door materials" || r.brand)
               ? catalogBrandId(catalogs, String(r.category), String(r.brand || "")) : null;
@@ -1841,7 +1844,7 @@ export default function Workspace() {
   ) {
     if (
       !confirm(
-        "Delete this setting? Existing project values will remain unchanged.",
+        (row as Catalog).category === standardHardwareGroupCategories ? "Delete this category?" : "Delete this setting? Existing project values will remain unchanged.",
       )
     )
       return;
@@ -1856,6 +1859,10 @@ export default function Workspace() {
       if (type === "catalogs" && catalogs.some((component) => component.brand_id === row.id)) throw new Error("This brand is used by components or cutsheets. Reassign their brands first.");
       if (!demo) {
         const r = await supabase.from(type).delete().eq("id", row.id);
+        if (r.error?.code === "23503" && (row as Catalog).category === standardHardwareGroupCategories)
+          throw new Error("This category is used by a standard hardware group. Change the group's category first.");
+        if (r.error?.code === "23503" && (row as Catalog).category === "Hardware components")
+          throw new Error("This component is in a standard hardware group. Remove it from the group first.");
         if (r.error) throw r.error;
         const path = (row as Catalog).document_path;
         if (type === "catalogs" && path) await supabase.storage.from("hardware-component-documents").remove([path]);
@@ -2870,7 +2877,7 @@ export default function Workspace() {
                     Shared options for door schedules, frames, and hardware.
                   </p>
                 </div>
-                {cat !== "Project statuses" && cat !== "AI Prompts" && !catalogAddLabel && <button
+                {cat !== "Project statuses" && cat !== "AI Prompts" && !groupSettings && !catalogAddLabel && <button
                   className="button"
                   onClick={() => settingsEditor("catalogs")}
                 >
@@ -2889,13 +2896,16 @@ export default function Workspace() {
                       }}
                     >
                       {c}
-                      <span>
+                      {c !== "Hardware Groups" && c !== "Standard Hardware Groups" && <span>
                         {c === "Project statuses" ? projectStatuses.length : c === "AI Prompts" ? 5 : catalogs.filter((x) => x.category === c).length}
-                      </span>
+                      </span>}
                     </button>
                   ))}
                 </nav>
                 {cat === "Hardware Groups" ? <HardwareGroupSettings demo={demo} writable={canManageProduction(role)} />
+                  : cat === "Standard Hardware Groups" ? <StandardHardwareGroupSettings catalogs={catalogs} demo={demo}
+                    writable={demo || canManageProduction(role)}
+                    categories={sortCatalogs(catalogs.filter(row => row.category === standardHardwareGroupCategories), "value")} />
                   : cat === "AI Prompts" ? <ExtractionPromptSettings demo={demo} writable={demo || role === "manager" || role === "global_admin"} /> : cat === "Project statuses" ? <ProjectStatusSettings entries={projectStatuses} demo={demo}
                   writable={demo || role === "manager" || role === "global_admin"}
                   onChange={(entry) => {
@@ -2907,14 +2917,14 @@ export default function Workspace() {
                   <div className="panel-heading">
                     <div>
                       <h2>{cat}</h2>
-                      <p>Edit any value or description. Changes save when you leave the field.</p>
+                      <p>{groupCategorySettings ? "Manage the names shown in the standard hardware group dropdown." : "Changes to text fields save when you leave the field."}</p>
                       {hasCatalogDocuments(cat) && <p>Attach the reference PDF for this product. Door and frame cutsheets can match a brand and material/type automatically, or be chosen when editing the schedule.</p>}
                     </div>
                     {catalogAddLabel && <button type="button" className="button" onClick={() => settingsEditor("catalogs")}><Plus size={16} /> {catalogAddLabel}</button>}
                   </div>
                   <div className="hardware-settings-search">
-                    {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={`Search ${cat.toLowerCase()} by value or description`} placeholder="Search value or description…" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
-                    {!isHardwareSettings && <label className="catalog-sort">Sort by
+                    {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={isHardwareSettings ? "Search hardware components by part number or description" : `Search ${cat.toLowerCase()} by value or description`} placeholder={isHardwareSettings ? "Search part number or description…" : "Search value or description…"} value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
+                    {!isHardwareSettings && !groupCategorySettings && <label className="catalog-sort">Sort by
                       <select value={catalogSort} onChange={(event) => setCatalogSort(event.target.value as CatalogSort)}>
                         <option value="value">Value: A–Z</option>
                         <option value="newest">Created: newest first</option>
@@ -2933,17 +2943,18 @@ export default function Workspace() {
                         <tr>
                           {settingsColumns.map((column) => {
                             if (!isHardwareSettings || column === "Actions" || column === "Automatic match") {
-                              return <th scope="col" key={column}>{column}</th>;
+                              return <th scope="col" key={column}>{groupCategorySettings && column === "Value" ? "Name" : column}</th>;
                             }
+                            const columnTitle = column === "Value" ? "Part Number" : column;
                             const direction = hardwareColumnSort.column === column ? hardwareColumnSort.direction : undefined;
                             const SortIcon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
                             return <th scope="col" key={column} aria-sort={direction} className="hardware-settings-column">
-                              <button type="button" className="project-sort" aria-label={`Sort by ${column}`} onClick={() => {
+                              <button type="button" className="project-sort" aria-label={`Sort by ${columnTitle}`} onClick={() => {
                                 setHardwareColumnSort((previous) => ({ column, direction: previous.column === column && previous.direction === "ascending" ? "descending" : "ascending" }));
                               }}>
-                                {column}<SortIcon size={14} aria-hidden="true" />
+                                {columnTitle}<SortIcon size={14} aria-hidden="true" />
                               </button>
-                              <input type="search" aria-label={`Filter by ${column}`} placeholder={column === "Created" ? "Date or Unknown" : `Filter ${column.toLowerCase()}`} value={hardwareFilters[column] ?? ""} onChange={(event) => {
+                              <input type="search" aria-label={`Filter by ${columnTitle}`} placeholder={column === "Created" ? "Date or Unknown" : `Filter ${columnTitle.toLowerCase()}`} value={hardwareFilters[column] ?? ""} onChange={(event) => {
                                 const value = event.target.value;
                                 setHardwareFilters((previous) => ({ ...previous, [column]: value }));
                               }} />
@@ -2953,11 +2964,18 @@ export default function Workspace() {
                       </thead>
                       <tbody>
                         {visibleCatalogs.map((c) => {
+                          const componentCell = (key: (typeof hardwareComponentFields)[number][0], label: string) => <td key={key}>
+                            <SettingCell value={c[key] || ""} label={label + " for " + c.value}
+                              onSave={(value) => saveCatalogField(c.id, key, value)} />
+                          </td>;
                           const cells = {
+                            Accessory: componentCell("accessory", "Accessory"),
+                            Type: componentCell("type", "Type"),
+                            Prep: componentCell("prep", "Prep"),
                             Value: <td key="Value" className="strong">
                                 <SettingCell
                                   value={c.value}
-                                  label={cat + " value " + c.value}
+                                  label={`${catalogValueLabel} ${c.value}`}
                                   required
                                   onSave={(value) => saveCatalogField(c.id, "value", value)}
                                 />

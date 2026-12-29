@@ -37,3 +37,25 @@
 .preview small { display: block; color: var(--muted); }
 .preview small:empty { display: none; }
 .picker > button { justify-self: start; }
+
+.componentHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.componentHeading h3 { margin: 0; }
+.componentHeading small { color: var(--muted); font-weight: 400; }
+.componentPicker {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.componentTable, .pickerResults { border: 1px solid var(--line); border-radius: 6px; }
+.pickerResults { max-height: 18rem; overflow: auto; }
+.pickerResults th { position: sticky; top: 0; z-index: 1; }
+.quantity { width: 5.5rem; padding: 5px 8px; }

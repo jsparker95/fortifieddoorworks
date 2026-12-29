@@ -1,16 +1,28 @@
+import { standardHardwareGroupCategories } from "./settings-sections";
 import type { Catalog } from "./types";
 import { catalogBrandCategory, cutsheetMatchCategory, hasCatalogDocuments } from "./cutsheets";
 
-export type CatalogField = "value" | "description";
+export const hardwareComponentFields = [
+  ["accessory", "Accessory"],
+  ["type", "Type"],
+  ["prep", "Prep"],
+] as const;
+
+export type CatalogField = "value" | "description" | (typeof hardwareComponentFields)[number][0];
 export type CatalogSort = "value" | "newest" | "oldest";
 
-const hardwareComponentColumns = ["Brand", "Value", "Document", "Description", "Created"] as const;
+const hardwareComponentColumns = [
+  "Brand", "Value", "Description", "Document",
+  ...hardwareComponentFields.map(([, label]) => label),
+  "Created",
+] as const;
 export type HardwareComponentColumn = typeof hardwareComponentColumns[number];
 export type HardwareComponentFilters = Partial<Record<HardwareComponentColumn, string>>;
 export type HardwareComponentSort = { column: HardwareComponentColumn; direction: "ascending" | "descending" };
 type CatalogColumn = HardwareComponentColumn | "Automatic match" | "Actions";
 
 export function catalogColumns(category: string): CatalogColumn[] {
+  if (category === standardHardwareGroupCategories) return ["Value", "Actions"];
   if (category === "Hardware components") {
     return [...hardwareComponentColumns, "Actions"];
   }
@@ -58,7 +70,7 @@ export function catalogFieldValue(field: CatalogField, value: string) {
     if (!trimmed) throw new Error("Value cannot be empty.");
     return trimmed;
   }
-  return value;
+  return field === "description" ? value : value.trim();
 }
 
 export function applyCatalogField(rows: Catalog[], id: string, field: CatalogField, value: string): Catalog[] {
@@ -82,6 +94,9 @@ export function filterAndSortHardwareComponents(rows: Catalog[], brands: Catalog
     Value: (row: Catalog) => row.value,
     Document: (row: Catalog) => row.document_path ? row.document_name || "View document" : "",
     Description: (row: Catalog) => row.description ?? "",
+    Accessory: (row: Catalog) => row.accessory ?? "",
+    Type: (row: Catalog) => row.type ?? "",
+    Prep: (row: Catalog) => row.prep ?? "",
     Created: catalogCreatedDate,
   };
   const emptyLabels: HardwareComponentFilters = { Brand: "Brand required", Document: "No document", Description: "—" };

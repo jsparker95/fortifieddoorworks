@@ -13,6 +13,8 @@ export const settingsCategories = [
   "Hardware brands",
   "Hardware components",
   "Hardware Groups",
+  "Standard Hardware Groups",
+  "Standard Hardware Group Categories",
   "Frame modifications",
   "Door modifications",
   "Material reference",
@@ -39,3 +41,5 @@ export function settingsSectionUrl(search: string, category: SettingsCategory): 
   params.set("section", category.toLowerCase().replaceAll(" ", "-"));
   return `/settings?${params.toString()}`;
 }
+
+export const standardHardwareGroupCategories: SettingsCategory = "Standard Hardware Group Categories";
