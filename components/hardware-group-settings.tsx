@@ -1,23 +1,69 @@
 "use client";
 
-import { useState } from "react";
+import { ChevronDown, ChevronRight, Pencil, Plus, X } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { hardwareTemplateFields, validTemplateLines, type HardwareGroupTemplate, type HardwareTemplateLine } from "@/lib/hardware-group-library";
+import { hardwareComponentFields } from "@/lib/catalog-settings";
+import {
+  filterHardwareTemplates, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
+  hardwareTemplateFields, hardwareTemplateHeading, validTemplateLines,
+  type HardwareGroupTemplate, type HardwareTemplateLine,
+} from "@/lib/hardware-group-library";
+import type { Catalog } from "@/lib/types";
 import { useHardwareGroupLibrary } from "./use-hardware-group-library";
 import styles from "./hardware-groups.module.css";
 
 const emptyLine = (): HardwareTemplateLine => ({ brand: "", component: "", qty: null });
 const emptyGroup = (): HardwareGroupTemplate => ({ id: "", name: "", family: "", finish: "", active: true, source_url: "", components: [emptyLine()] });
+const catalogKey = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
-export function HardwareGroupSettings({ demo, writable }: { demo: boolean; writable: boolean }) {
+export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: Catalog[]; demo: boolean; writable: boolean }) {
   const { groups, setGroups, loading, error } = useHardwareGroupLibrary(!demo);
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const [component, setComponent] = useState("");
+  const [expanded, setExpanded] = useState("");
   const [draft, setDraft] = useState<HardwareGroupTemplate>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
-  const visible = groups.filter(group => [group.name, group.family, group.finish].join(" ").toLowerCase().includes(query.toLowerCase().trim()));
   const canEdit = writable && !demo;
+  const componentListId = useId();
+  const editorTitleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const editing = Boolean(draft);
+  useEffect(() => {
+    const modal = dialog.current;
+    if (!editing || !modal) return;
+    modal.showModal();
+    return () => modal.close();
+  }, [editing]);
+
+  const { categories, componentOptions } = useMemo(() => ({
+    categories: [...new Set(groups.map(group => hardwareTemplateHeading(group).category))]
+      .sort((a, b) => a.localeCompare(b)),
+    componentOptions: [...new Set(groups.flatMap(group => group.components.map(hardwareTemplateComponentLabel)))]
+      .filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+  }), [groups]);
+  const componentCatalog = useMemo(() => {
+    const brandNames = new Map(catalogs.filter(row => row.category === "Hardware brands")
+      .map(row => [row.id, catalogKey(row.value)]));
+    return new Map(catalogs.filter(row => row.category === "Hardware components")
+      .map(row => [catalogKey(row.value), { row, brand: brandNames.get(row.brand_id ?? "") }]));
+  }, [catalogs]);
+  const visible = filterHardwareTemplates(groups, { query, category, component });
+  const filtered = Boolean(query.trim() || category || component.trim());
+
+  function openEditor(group: HardwareGroupTemplate) {
+    setMessage("");
+    setFailure("");
+    setDraft(group);
+  }
+
+  function closeEditor() {
+    dialog.current?.close();
+    setDraft(undefined);
+  }
 
   async function save() {
     if (!draft || !canEdit || saving) return;
@@ -39,7 +85,8 @@ export function HardwareGroupSettings({ demo, writable }: { demo: boolean; writa
       const saved = result.data as HardwareGroupTemplate;
       setGroups(rows => [...rows.filter(row => row.id !== saved.id), saved].sort((a, b) =>
         `${a.family} ${a.name} ${a.finish}`.localeCompare(`${b.family} ${b.name} ${b.finish}`)));
-      setDraft(saved);
+      setExpanded(saved.id);
+      closeEditor();
       setMessage("Hardware group saved.");
     } catch (e) {
       setFailure((e as { message?: string }).message || "Could not save the hardware group.");
@@ -48,55 +95,140 @@ export function HardwareGroupSettings({ demo, writable }: { demo: boolean; writa
 
   return <section className="panel">
     <div className="panel-heading">
-      <div><h2>Hardware Groups</h2><p>Reusable component sets from Standard Hardware Groups and your own templates.</p></div>
-      {canEdit && <button type="button" className="button" disabled={saving} onClick={() => setDraft(emptyGroup())}>New hardware group</button>}
+      <div><h2>Hardware Groups</h2><p>Browse reusable hardware sets and their components.</p></div>
+      {canEdit && <button type="button" className="button" onClick={() => openEditor(emptyGroup())}><Plus size={16} /> New hardware group</button>}
     </div>
     <div className={styles.library}>
       {error && <p className="error" role="alert">{error}</p>}
-      {failure && <p className="error" role="alert">{failure}</p>}
       {message && <p role="status">{message}</p>}
-      {loading ? <p role="status">Loading hardware groups…</p> : <div className={styles.controls}>
-        <label>Find groups<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-        <label>Group<select value={draft?.id ?? ""} disabled={saving} onChange={event => {
-          setDraft(groups.find(group => group.id === event.target.value)); setMessage(""); setFailure("");
-        }}>
-          <option value="">Choose a group ({visible.length})</option>
-          {visible.map(group => <option key={group.id} value={group.id}>{[group.family, group.name, group.finish].filter(Boolean).join(" · ")}{group.active ? "" : " (inactive)"}</option>)}
-        </select></label>
-      </div>}
-      {draft && <form onSubmit={event => { event.preventDefault(); void save(); }}>
-        <fieldset disabled={!canEdit || saving} className={styles.fields}>
-          <div className={styles.controls}>
-            {(["name", "family", "finish"] as const).map(key => <label key={key}>{key[0].toUpperCase() + key.slice(1)}
-              <input required={key === "name"} maxLength={key === "name" ? 160 : undefined} value={draft[key]}
-                onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
-            </label>)}
-            <label className={styles.check}><input type="checkbox" checked={draft.active}
-              onChange={event => setDraft({ ...draft, active: event.target.checked })} />Available when choosing a group</label>
+      {loading ? <p role="status">Loading hardware groups…</p> : <>
+        <div className={styles.controls}>
+          <label>Search groups<input type="search" placeholder="Group name or part number…" value={query}
+            onChange={event => setQuery(event.target.value)} /></label>
+          <label>Category<select value={category} onChange={event => setCategory(event.target.value)}>
+            <option value="">All categories</option>
+            {category && !categories.includes(category) && <option>{category}</option>}
+            {categories.map(value => <option key={value}>{value}</option>)}
+          </select></label>
+          <label>Hardware component<input type="search" list={componentListId} placeholder="Part number, name, or brand…"
+            value={component} onChange={event => setComponent(event.target.value)} /></label>
+          <datalist id={componentListId}>{componentOptions.map(value => <option key={value} value={value} />)}</datalist>
+        </div>
+        <div className={styles.listSummary}>
+          <span role="status">{filtered ? `${visible.length} of ${groups.length} groups` : `${groups.length} ${groups.length === 1 ? "group" : "groups"}`}</span>
+          {filtered && <button type="button" className="text-button" onClick={() => {
+            setQuery("");
+            setCategory("");
+            setComponent("");
+          }}>Clear filters</button>}
+        </div>
+        <div className={`table-scroll ${styles.groupList}`} role="region" tabIndex={0} aria-label="Hardware group library">
+          <table className={styles.groupTable} aria-label="Hardware groups">
+            <thead><tr><th scope="col">Group</th><th scope="col">Category</th>
+              <th scope="col" className={styles.groupCount}>Components</th></tr></thead>
+            <tbody>{visible.map(group => {
+              const { name, category } = hardwareTemplateHeading(group);
+              const open = expanded === group.id;
+              const Chevron = open ? ChevronDown : ChevronRight;
+              const detailId = `${componentListId}-${group.id}`;
+              const context = [group.family === category ? "" : group.family, group.finish, group.active ? "" : "Inactive"]
+                .filter(Boolean).join(" · ");
+              return <Fragment key={group.id}>
+                <tr className={open ? styles.openGroup : undefined}>
+                  <td>
+                    <button type="button" className={styles.groupToggle} aria-expanded={open}
+                      aria-controls={open ? detailId : undefined} onClick={() => setExpanded(open ? "" : group.id)}>
+                      <Chevron size={15} aria-hidden="true" />
+                      <span>{name}{context && <small>{context}</small>}</span>
+                    </button>
+                  </td>
+                  <td><span className={styles.groupCategory}>{category}</span></td>
+                  <td className={styles.groupCount}>{group.components.length}</td>
+                </tr>
+                {open && <tr className={styles.groupDetail}><td colSpan={3}>
+                  <div id={detailId} className={styles.detailPanel}>
+                    <div className={styles.detailActions}>
+                      <h3>Components</h3>
+                      {group.source_url && <a className="inline-link" href={group.source_url} target="_blank" rel="noreferrer">Original workbook rows</a>}
+                      {canEdit && <button type="button" className="button secondary" onClick={() => openEditor(group)}>
+                        <Pencil size={14} /> Edit group
+                      </button>}
+                    </div>
+                    <div className={`table-scroll ${styles.componentTable}`} role="region" tabIndex={0} aria-label="Group component details">
+                      <table aria-label={`Components for ${name}`}>
+                        <thead><tr><th scope="col">Component</th><th scope="col">Brand</th><th scope="col" className={styles.groupCount}>Qty</th>
+                          {hardwareComponentFields.map(([, label]) => <th key={label} scope="col">{label}</th>)}
+                          <th scope="col">Group prep</th></tr></thead>
+                        <tbody>{group.components.map((line, index) => {
+                          const match = componentCatalog.get(catalogKey(line.component));
+                          const entry = match && (!match.brand || !line.brand.trim() || match.brand === catalogKey(line.brand)) ? match.row : undefined;
+                          const groupPrep = hardwareTemplateFields.slice(3).flatMap(([key, label]) =>
+                            line[key] ? [`${label}: ${line[key]}`] : []);
+                          const highlighted = component.trim() && hardwareTemplateComponentMatches(line, component);
+                          return <tr key={index} className={highlighted ? styles.componentMatch : undefined}>
+                            <td className="strong">{line.component}</td>
+                            <td>{line.brand || "—"}</td>
+                            <td className={styles.groupCount}>{line.qty ?? "—"}</td>
+                            {hardwareComponentFields.map(([key]) => <td key={key}>{entry?.[key] || "—"}</td>)}
+                            <td>{groupPrep.length ? groupPrep.join(" · ") : "—"}</td>
+                          </tr>;
+                        })}</tbody>
+                      </table>
+                    </div>
+                  </div>
+                </td></tr>}
+              </Fragment>;
+            })}
+            {!visible.length && <tr><td colSpan={3}>{filtered ? "No hardware groups match these filters." : "No hardware groups to display."}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </>}
+      {draft && <dialog ref={dialog} className={`editor ${styles.groupEditor}`} aria-labelledby={editorTitleId}
+        onCancel={event => { event.preventDefault(); if (!saving) closeEditor(); }}>
+        <form onSubmit={event => { event.preventDefault(); void save(); }}>
+          <header>
+            <h2 id={editorTitleId}>{draft.id ? "Edit hardware group" : "New hardware group"}</h2>
+            <button type="button" className="icon-button" aria-label="Close dialog" disabled={saving} onClick={closeEditor}><X size={20} /></button>
+          </header>
+          <div className={styles.library}>
+            {failure && <p className="error" role="alert">{failure}</p>}
+            <fieldset disabled={saving} className={styles.fields}>
+              <div className={styles.controls}>
+                {(["name", "family", "finish"] as const).map(key => <label key={key}>{key[0].toUpperCase() + key.slice(1)}
+                  <input required={key === "name"} maxLength={key === "name" ? 160 : undefined} value={draft[key]}
+                    onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+                </label>)}
+                <label className={styles.check}><input type="checkbox" checked={draft.active}
+                  onChange={event => setDraft({ ...draft, active: event.target.checked })} />Available when choosing a group</label>
+              </div>
+              <div className={styles.components}>
+                {draft.components.map((line, index) => <fieldset key={index} className={styles.line}>
+                  <legend>Component {index + 1}</legend>
+                  {hardwareTemplateFields.map(([key, label]) => <label key={key}>{label}
+                    <input value={line[key] ?? ""} required={key === "component"} type={key === "qty" ? "number" : "text"}
+                      min={key === "qty" ? "0.01" : undefined} step={key === "qty" ? "any" : undefined}
+                      onChange={event => {
+                        const value = key === "qty" ? event.target.value === "" ? null : event.target.valueAsNumber : event.target.value;
+                        setDraft({ ...draft, components: draft.components.map((item, at) => at === index ? { ...item, [key]: value } : item) });
+                      }} />
+                  </label>)}
+                  <button type="button" className="button secondary" disabled={draft.components.length === 1}
+                    onClick={() => setDraft({ ...draft, components: draft.components.filter((_, at) => at !== index) })}>Remove component</button>
+                </fieldset>)}
+              </div>
+              <div className={styles.actions}>
+                <button type="button" className="button secondary" disabled={draft.components.length >= 100}
+                  onClick={() => setDraft({ ...draft, components: [...draft.components, emptyLine()] })}>Add component</button>
+              </div>
+            </fieldset>
           </div>
-          <div className={styles.components}>
-            {draft.components.map((line, index) => <fieldset key={index} className={styles.line}>
-              <legend>Component {index + 1}</legend>
-              {hardwareTemplateFields.map(([key, label]) => <label key={key}>{label}
-                <input value={line[key] ?? ""} required={key === "component"} type={key === "qty" ? "number" : "text"}
-                  min={key === "qty" ? "0.01" : undefined} step={key === "qty" ? "any" : undefined}
-                  onChange={event => {
-                    const value = key === "qty" ? event.target.value === "" ? null : event.target.valueAsNumber : event.target.value;
-                    setDraft({ ...draft, components: draft.components.map((item, at) => at === index ? { ...item, [key]: value } : item) });
-                  }} />
-              </label>)}
-              {canEdit && <button type="button" className="button secondary" disabled={draft.components.length === 1}
-                onClick={() => setDraft({ ...draft, components: draft.components.filter((_, at) => at !== index) })}>Remove component</button>}
-            </fieldset>)}
-          </div>
-          {canEdit && <div className={styles.actions}>
-            <button type="button" className="button secondary" disabled={draft.components.length >= 100}
-              onClick={() => setDraft({ ...draft, components: [...draft.components, emptyLine()] })}>Add component</button>
-            <button className="button" type="submit">{saving ? "Saving…" : "Save hardware group"}</button>
-          </div>}
-        </fieldset>
-        {draft.source_url && <a className="inline-link" href={draft.source_url} target="_blank" rel="noreferrer">Original workbook rows</a>}
-      </form>}
+          <footer>
+            <button type="button" className="button secondary" disabled={saving} onClick={closeEditor}>Cancel</button>
+            <button className="button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save hardware group"}</button>
+          </footer>
+        </form>
+      </dialog>}
     </div>
   </section>;
 }

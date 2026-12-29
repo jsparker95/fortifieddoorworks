@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addHardwareGroup, canSuggestHardwareGroups, groupHardwareRows, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
+import { addHardwareGroup, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateHeading, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
 import { hardwareGroupChoices, hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "../lib/hardware-group-id";
 import { emptyPhaseContent } from "../lib/types";
 
@@ -9,6 +9,23 @@ const example: HardwareGroupTemplate = {
   source_url: "", active: true,
   components: [{ brand: "Example", component: "Hinge", qty: 3 }, { brand: "Example", component: "Lever", qty: 1, doorMod: "C" }],
 };
+
+test("hardware groups show the workbook category and keep custom names and family fallbacks", () => {
+  assert.deepEqual(hardwareTemplateHeading(example), { name: "Storeroom / Fire Riser", category: "Exterior" });
+  assert.deepEqual(hardwareTemplateHeading({ ...example, name: "Office", family: "Custom" }), { name: "Office", category: "Custom" });
+  assert.deepEqual(hardwareTemplateHeading({ ...example, name: "Office", family: " " }), { name: "Office", category: "Uncategorized" });
+});
+
+test("hardware group search and filters intersect, matching component terms on a single line", () => {
+  const office = { ...example, id: "office", name: "Lever Only · Office", active: false,
+    components: [{ brand: "McKinney", component: "Hinge", qty: 3 }, { brand: "Schlage", component: "ND01 Passage Lever", qty: 1 }] };
+  const groups = [example, office];
+  assert.deepEqual(filterHardwareTemplates(groups, { query: "", category: "", component: "" }), groups);
+  assert.deepEqual(filterHardwareTemplates(groups, { query: "CHROME office", category: "Lever Only", component: "Schlage · ND01 Passage Lever" }), [office]);
+  assert.deepEqual(filterHardwareTemplates(groups, { query: "ND01", category: "Exterior", component: "" }), []);
+  assert.deepEqual(filterHardwareTemplates(groups, { query: "", category: "", component: "McKinney ND01" }), []);
+  assert.deepEqual(filterHardwareTemplates(groups, { query: "", category: "", component: "hinge" }), groups);
+});
 
 test("fallback suggestions require completed discovery with no hardware schedule or extracted lines", () => {
   const empty = { scheduleSearch: { completed: true, schedules: [{ kind: "door" }] }, hardwareGroups: [] };

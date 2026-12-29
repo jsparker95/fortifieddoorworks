@@ -2930,7 +2930,7 @@ export default function Workspace() {
                     </button>
                   ))}
                 </nav>
-                {cat === "Hardware Groups" ? <HardwareGroupSettings demo={demo} writable={canManageProduction(role)} />
+                {cat === "Hardware Groups" ? <HardwareGroupSettings catalogs={catalogs} demo={demo} writable={canManageProduction(role)} />
                   : cat === "Standard Hardware Groups" ? <StandardHardwareGroupSettings catalogs={catalogs} demo={demo}
                     writable={demo || canManageProduction(role)}
                     categories={sortCatalogs(catalogs.filter(row => row.category === standardHardwareGroupCategories), "value")} />

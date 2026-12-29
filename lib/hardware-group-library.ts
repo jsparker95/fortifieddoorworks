@@ -26,6 +26,43 @@ export const hardwareTemplateFields = [
   ["frameMod", "Frame modifications"], ["doorMod", "Door type"], ["doorPrep", "Door prep"],
 ] as const;
 
+export function hardwareTemplateHeading(group: HardwareGroupTemplate) {
+  const separator = group.name.indexOf(" · ");
+  if (separator > 0) {
+    const category = group.name.slice(0, separator).trim();
+    const name = group.name.slice(separator + 3).trim();
+    if (category && name) return { name, category };
+  }
+  return { name: group.name, category: group.family.trim() || "Uncategorized" };
+}
+
+export function hardwareTemplateComponentLabel(line: HardwareTemplateLine) {
+  return [line.brand.trim(), line.component.trim()].filter(Boolean).join(" · ");
+}
+
+const searchTerms = (value: string) => value.toLowerCase().split(/[\s·]+/).filter(Boolean);
+
+export function hardwareTemplateComponentMatches(line: HardwareTemplateLine, query: string) {
+  const label = hardwareTemplateComponentLabel(line).toLowerCase();
+  return searchTerms(query).every(term => label.includes(term));
+}
+
+export function filterHardwareTemplates(groups: HardwareGroupTemplate[], filters: {
+  query: string; category: string; component: string;
+}) {
+  const terms = searchTerms(filters.query);
+  const component = filters.component.trim();
+  return groups.filter(group => {
+    const { category } = hardwareTemplateHeading(group);
+    if (filters.category && category !== filters.category) return false;
+    if (component && !group.components.some(line => hardwareTemplateComponentMatches(line, component))) return false;
+    if (!terms.length) return true;
+    const searchable = [group.name, category, group.family, group.finish, ...group.components.map(hardwareTemplateComponentLabel)]
+      .join(" ").toLowerCase();
+    return terms.every(term => searchable.includes(term));
+  });
+}
+
 export type HardwareScheduleEvidence = {
   hardwareGroups?: unknown[] | null;
   scheduleSearch?: { completed?: boolean; schedules?: { kind: string }[] } | null;
