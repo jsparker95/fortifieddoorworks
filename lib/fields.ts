@@ -5,6 +5,7 @@ export type Field = {
   label: string;
   type?: "number" | "checkbox" | "date" | "textarea";
   options?: string[];
+  catalogOnly?: boolean;
   groupScopes?: readonly string[];
   choices?: { value: string; label: string }[];
   dependsOn?: { key: string; choices: Record<string, { value: string; label: string }[]> };
@@ -97,7 +98,8 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     { key: "frameMaterial", label: "Frame material" },
     { key: "frameFinish", label: "Frame finish" },
     { key: "frameCutsheet", label: "Frame cutsheet (blank = automatic match)", options: options("Frame cutsheets") },
-    { key: "anchor", label: "Anchor", options: anchorOptions(c) },
+    { key: "mountingMethod", label: "Mounting Method", options: options("Mounting Methods"), catalogOnly: true },
+    { key: "anchor", label: "Anchor", options: anchorOptions(c), catalogOnly: true },
     { key: "anchorQty", label: "Anchor Qty", type: "number" },
     { key: "qty", label: "Source quantity / note" },
     { key: "pieceRateHours", label: "Frame piece-rate credit (hours)", type: "number" },

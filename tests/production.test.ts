@@ -5,6 +5,7 @@ import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows } from
 import { emptyData, Project } from "../lib/types";
 import { fields } from "../lib/fields";
 import { replacePhaseRow } from "../lib/phases";
+import { scheduleColumns } from "../lib/phase-schedule-columns";
 function sample() {
   const d = emptyData();
   d.walls = [{ id: "w", name: "W1", size: "575" }];
@@ -307,4 +308,25 @@ test("Frames resolves catalog anchors and height quantities from the linked wall
   data.walls[2].construction = "Stud";
   assert.equal(phaseScheduleRows(data, catalog).frames[3].anchor, "LAG");
   assert.equal(phaseScheduleRows(data, catalog).frames[3].anchorQty, "");
+});
+
+test("Frames uses the mounting method catalog and preserves saved notes", () => {
+  const data = sample();
+  const frame = { ...data.openings[0], notes: "Existing fabrication note" };
+  data.openings = [frame];
+  const catalogs = [
+    { id: "mount", category: "Mounting Methods", value: "Catalog method", description: "" },
+    { id: "anchor", category: "Anchors", value: "STD", description: "" },
+  ];
+  const methodField = (entries: typeof catalogs) => fields("openings", data, entries).find(field => field.key === "mountingMethod");
+  assert.deepEqual(methodField(catalogs)?.options, ["Catalog method"]);
+  assert.deepEqual(methodField([])?.options, []);
+  assert.equal(methodField(catalogs)?.catalogOnly, true);
+  assert.equal(scheduleColumns.openings.find(column => column.key === "mountingMethod")?.label, "Mounting Method");
+  assert.ok(!scheduleColumns.openings.some(column => column.key === "notes"));
+  assert.equal(fields("openings", data, catalogs).find(field => field.key === "notes")?.type, "textarea");
+  const updated = replacePhaseRow(data, "openings", frame, { ...frame, mountingMethod: "Catalog method" });
+  const [scheduled] = phaseScheduleRows(updated).frames;
+  assert.equal(scheduled.mountingMethod, "Catalog method");
+  assert.equal(scheduled.notes, frame.notes);
 });
