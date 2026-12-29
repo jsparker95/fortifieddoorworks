@@ -10,7 +10,7 @@ import { partitionPreparationInputs, type PreparationMode } from "./preparation-
 import { planTiles } from "./geometry";
 import { planDetails } from "./plan-details";
 import { analyzeVectorPlan, VECTOR_VERSION, type VectorPlan } from "./vector-pdf";
-import { taskIdsWithinBudget } from "./task-budget";
+import { taskIdsWithinBudget, usesExtractionModel } from "./task-budget";
 import { scheduleSearchDescription } from "./search-description";
 import { addTasks, listExtractionTasks, getArtifact, loadJob, updateJob, putArtifact, readIndex, PIPELINE_VERSION, type TaskInput } from "./job-store";
 import { combineExtractionOutputs } from "./extraction-schema";
@@ -266,10 +266,10 @@ export async function finishPreparation(jobId: string, vectorWarnings: string[],
   const pending = tasks.filter(task => task.status !== "complete" && (!schedulesOnly || task.kind !== "plan"));
   const ids = taskIdsWithinBudget(tasks.filter(task => !schedulesOnly || task.kind !== "plan"), new Map(pending.map(task => [task.task_key, task.id])), paidLimit);
   const selectedIds = new Set(ids);
-  const paidTasks = tasks.filter(task => selectedIds.has(task.id) && !task.input.matrixArtifact && !task.input.hardwareTableArtifact && !(task.kind === "plan" && task.input.vectorArtifact)).length;
+  const paidTasks = tasks.filter(task => selectedIds.has(task.id) && usesExtractionModel(task)).length;
   await updateJob(jobId, { status: "extracting", analysis: { ...job.analysis,
     uncertainties: [...vectorWarnings, ...(pending.length > ids.length ? [`${pending.length - ids.length} paid extraction sections remain at the per-run model-call limit.`] : [])] },
     progress: { ...job.progress, totalTasks: tasks.length, completedTasks: tasks.filter(task => task.status === "complete").length, skippedTasks: preparationFailures,
-      message: `Preparation complete. Processing ${ids.length} sections; native vector sections do not use AI credits.` } });
+      message: `Preparation complete. Processing ${ids.length} sections. Native sections do not use AI credits.` } });
   return { batches: order.map((kind) => tasks.filter((task) => task.kind === kind && selectedIds.has(task.id)).map((task) => task.id)), paidTasks };
 }

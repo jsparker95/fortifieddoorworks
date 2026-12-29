@@ -88,7 +88,9 @@ test('native partition preparation and extraction complete without calling a mod
   const preparation = await compile('job-prepare', {
     './job-store': { loadJob: async () => ({ db, job: { status: 'indexed', analysis: {}, progress: {} } }),
       getArtifact: async (key: string) => artifacts.get(key), putArtifact: async (key: string, data: string | Uint8Array) => { artifacts.set(key, typeof data === 'string' ? new TextEncoder().encode(data) : data); return key; },
-      addTasks: async (_id: string, incoming: any[]) => { tasks.push(...incoming); }, updateJob: async () => {} },
+      addTasks: async (_id: string, incoming: any[]) => { tasks.push(...incoming); },
+      listExtractionTasks: async () => tasks.map(task => ({ ...task, id: task.task_key, status: 'pending' })),
+      updateJob: async () => {} },
     './segment-page': { pageFromSegment: async () => new Uint8Array([1]) },
     './pdf-server': {},
   });
@@ -97,6 +99,9 @@ test('native partition preparation and extraction complete without calling a mod
   assert.equal(tasks[0].kind, 'walls');
   assert.equal(tasks[0].input.wallTableArtifact, 'root/partition-table-5-v1.json');
   assert.ok(refreshed.some(value => value.input?.wallTableArtifact === tasks[0].input.wallTableArtifact));
+  const selected = await preparation.finishPreparation('job', [], 0, true, 0);
+  assert.equal(selected.batches[0].join(','), tasks[0].task_key);
+  assert.equal(selected.paidTasks, 0);
   let modelCalls = 0, completed: any;
   const task = { ...tasks[0], id: 'native', job_id: 'job', status: 'pending', attempts: 0, metrics: { responseId: 'retained-old-call', gatewayCostUsd: '.01' } };
   const extractionDb = { from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: task, error: null }) }) }),
