@@ -1,3 +1,4 @@
+import { wallTypeForOpening } from "./wall-types";
 import { frameAnchor, standardAnchor } from "./frame-anchors";
 import { Catalog, ProjectData, Row, stages } from "./types";
 export const str = (v: unknown) =>
@@ -104,7 +105,6 @@ function doorRow(opening: Row, type: Row | undefined, hardware: Row[], material:
 export function phaseScheduleRows(data: ProjectData, catalogs: readonly Catalog[] = []) {
   const standard = standardAnchor(catalogs);
   const components = hardwareComponentMap(catalogs);
-  const walls = definitions(data.walls);
   const types = definitions(data.doorTypes);
   const groups = hardwareGroups(data.hardware);
   const frames: Row[] = [];
@@ -112,7 +112,7 @@ export function phaseScheduleRows(data: ProjectData, catalogs: readonly Catalog[
   for (const opening of data.openings) {
     const hardware = groups.get(key(opening.group)) || [];
     const type = types.get(key(opening.doorType));
-    frames.push(frameRow({ ...opening, fire: opening.fire || type?.fire || "" }, walls.get(key(opening.wall)), hardware, standard, components));
+    frames.push(frameRow({ ...opening, fire: opening.fire || type?.fire || "" }, wallTypeForOpening(data.walls, opening), hardware, standard, components));
     doors.push(doorRow(opening, type, hardware, str(type?.material), str(type?.fire || opening.fire)));
   }
   return { frames, doors };
@@ -124,7 +124,7 @@ export function derive(data: ProjectData, catalogs: readonly Catalog[] = []) {
   const openings = data.openings.filter(eligible);
   const openingKey = (row: Row) => key(row.sourceBuilding ? `${row.sourceBuilding}/${row.name}` : row.name);
   const reviewed = (row: Row) => row.reviewState !== "ai-draft";
-  const walls = new Map(data.walls.filter(reviewed).map((w) => [key(w.name), w]));
+  const walls = data.walls.filter(reviewed).reverse();
   const types = new Map(data.doorTypes.filter(reviewed).map((t) => [key(t.name), t]));
   const groupCounts = new Map<string, number>();
   const nameCounts = new Map<string, number>();
@@ -136,7 +136,7 @@ export function derive(data: ProjectData, catalogs: readonly Catalog[] = []) {
   const groups = hardwareGroups(reviewedHardware);
   const hardware = reviewedHardware.map((row) => hardwareWithQuantities(row, groupCounts));
   const frames = openings.map((opening) =>
-    frameRow({ ...opening, fire: opening.fire || types.get(key(opening.doorType))?.fire || "" }, walls.get(key(opening.wall)), groups.get(key(opening.group)) || [], standard, components),
+    frameRow({ ...opening, fire: opening.fire || types.get(key(opening.doorType))?.fire || "" }, wallTypeForOpening(walls, opening), groups.get(key(opening.group)) || [], standard, components),
   );
   const doors = frames.filter(openingHasDoor).map((opening) => {
     const type = types.get(key(opening.doorType));
@@ -208,7 +208,7 @@ export function derive(data: ProjectData, catalogs: readonly Catalog[] = []) {
   const warnings = openings.flatMap(
     (o) =>
       [
-        !walls.has(key(o.wall)) && !same(o.wall, "NA")
+        !wallTypeForOpening(walls, o) && !same(o.wall, "NA")
           ? `${o.name}: wall type is missing`
           : null,
         !types.has(key(o.doorType)) && !same(o.doorType, "NA")
@@ -220,7 +220,7 @@ export function derive(data: ProjectData, catalogs: readonly Catalog[] = []) {
         (nameCounts.get(openingKey(o)) || 0) > 1
           ? `${o.name}: duplicate opening mark`
           : null,
-        /TBD/i.test(str(walls.get(key(o.wall))?.size))
+        /TBD/i.test(str(wallTypeForOpening(walls, o)?.size))
           ? `${o.name}: wall size needs confirmation`
           : null,
       ].filter(Boolean) as string[],

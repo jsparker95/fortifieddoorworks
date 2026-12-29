@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { wallTypeLabel } from "../wall-types";
 import type { Kind, PhaseContent, Row } from "../types";
 import { mergePhaseCandidateRows, phaseKinds } from "./phase-import";
 import { hardwareSetKey } from "./references";
@@ -32,6 +33,10 @@ function sameOpening(a: Row, b: Row) {
 function sameScheduleRow(kind: Kind, a: Row, b: Row) {
   if (a.sourceCandidateKey && a.sourceCandidateKey === b.sourceCandidateKey) return true;
   if (kind === "openings") return sameOpening(a, b);
+  if (kind === "walls") {
+    return normalized(wallTypeLabel(String(a.name ?? ""), a.sourceBuilding)) === normalized(wallTypeLabel(String(b.name ?? ""), b.sourceBuilding))
+      && (!a.sourceBuilding || !b.sourceBuilding || normalized(a.sourceBuilding) === normalized(b.sourceBuilding));
+  }
   if (kind !== "hardware") return normalized(a.name) === normalized(b.name);
   if (a.sourceDocumentId && a.sourceDocumentId === b.sourceDocumentId && a.sourcePage === b.sourcePage
       && a.sourceHardwareLine !== undefined && b.sourceHardwareLine !== undefined

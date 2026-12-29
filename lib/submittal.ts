@@ -1,3 +1,4 @@
+import { wallTypeForOpening } from "./wall-types";
 import { derive, same, str } from "./production";
 import { ProjectData } from "./types";
 
@@ -24,13 +25,13 @@ const normalized = (value: string) => value.replace(/\s+/g, " ").trim();
 /** Map active phase records to the legacy submittal's per-opening item list. */
 export function submittalOpenings(data: ProjectData): SubmittalOpening[] {
   const { frames, doors, hardware } = derive(data);
-  const wallsByName = new Map(data.walls.map((wall) => [str(wall.name).toLowerCase(), wall]));
+  const walls = [...data.walls].reverse();
   const doorsById = new Map(doors.map((door) => [door.id, door]));
 
   return frames.map((frame) => {
     const items: string[] = [];
     const door = doorsById.get(frame.id);
-    const wall = wallsByName.get(str(frame.wall).toLowerCase());
+    const wall = wallTypeForOpening(walls, frame);
     const width = feetInches(frame.width);
     const height = feetInches(frame.height);
     const handing = str(frame.handing);

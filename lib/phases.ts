@@ -1,3 +1,4 @@
+import { wallTypeForOpening, wallTypeLabel } from "./wall-types";
 import { fulfillmentFields } from "./project-fulfillment";
 import { withUniqueHardwareGroups } from "./project-hardware-groups";
 import {
@@ -10,12 +11,18 @@ import {
   emptyPhaseContent,
 } from "./types";
 
+function normalizeExtractedWall(row: Row, field: "name" | "wall"): Row {
+  if (!row.sourceDocumentId || typeof row[field] !== "string") return row;
+  const label = wallTypeLabel(row[field], row.sourceBuilding);
+  return label === row[field] ? row : { ...row, [field]: label };
+}
+
 const contentFrom = (data: Partial<ProjectData>): PhaseContent => ({
   ...emptyPhaseContent(),
-  walls: Array.isArray(data.walls) ? data.walls : [],
+  walls: Array.isArray(data.walls) ? data.walls.map(row => normalizeExtractedWall(row, "name")) : [],
   doorTypes: Array.isArray(data.doorTypes) ? data.doorTypes : [],
   hardware: Array.isArray(data.hardware) ? data.hardware : [],
-  openings: Array.isArray(data.openings) ? data.openings : [],
+  openings: Array.isArray(data.openings) ? data.openings.map(row => normalizeExtractedWall(row, "wall")) : [],
   hardwareGroupAliases: data.hardwareGroupAliases,
   milestones: data.milestones || {},
   references: Array.isArray(data.references) ? data.references : [],
@@ -37,7 +44,9 @@ export function replacePhaseRow(data: ProjectData, kind: Kind, original: Row, re
   if ((kind === "walls" || kind === "doorTypes") && original.name && original.name !== replacement.name) {
     const reference = kind === "walls" ? "wall" : "doorType";
     const name = String(original.name).toLowerCase();
-    next.openings = data.openings.map((row) => String(row[reference] ?? "").toLowerCase() === name
+    next.openings = data.openings.map((row) => (kind === "walls"
+      ? wallTypeForOpening(data.walls, row)?.id === original.id
+      : String(row[reference] ?? "").toLowerCase() === name)
       ? { ...row, [reference]: replacement.name }
       : row);
   }

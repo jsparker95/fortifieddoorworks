@@ -1,3 +1,4 @@
+import { wallTypeForOpening } from "./wall-types";
 import type { ProjectData, Row, Vendor } from "./types";
 
 /** Resolve the call's supplier defaults without overwriting a project override. */
@@ -12,7 +13,7 @@ export function supplierFor(
   let defaultName = "";
   if (kind === "hardware") defaultName = "IML";
   if (kind === "openings") {
-    const wallSize = data.walls.find((wall) => String(wall.name).toLowerCase() === String(row.wall || "").toLowerCase())?.size;
+    const wallSize = wallTypeForOpening(data.walls, row)?.size;
     defaultName = /5\s*\.\s*25|5\s*1\/4|5¼/.test(String(wallSize || "")) ? "DCI" : "DKS";
   }
   return vendors.find((vendor) => vendor.name.toLowerCase() === defaultName.toLowerCase());

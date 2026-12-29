@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows } from "../lib/production";
 import { emptyData, Project } from "../lib/types";
 import { fields } from "../lib/fields";
-import { replacePhaseRow } from "../lib/phases";
+import { normalizeProject, replacePhaseRow } from "../lib/phases";
 import { scheduleColumns } from "../lib/phase-schedule-columns";
 function sample() {
   const d = emptyData();
@@ -344,4 +344,28 @@ test("Frame Ad uses the selected hardware catalog components and Frames inherits
   assert.equal(frame.accessories, "EPT Reinforce");
   assert.equal(frame.fire, "45 Min");
   assert.equal(hardwareReviewRows(data)[0].selectedComponent, "Matching Hinge");
+});
+
+test("loads existing extracted labels and resolves repeated wall codes by source building", () => {
+  const data = sample();
+  data.walls = [
+    { id: "east", name: "East / 2a", size: "575", sourceBuilding: "East", sourceDocumentId: "doc" },
+    { id: "west", name: "2a", size: "725", sourceBuilding: "West", sourceDocumentId: "doc" },
+    { id: "manual", name: "East / 3" },
+  ];
+  data.openings = [
+    { ...data.openings[0], id: "101", wall: "East / 2a", sourceBuilding: "East", sourceDocumentId: "doc" },
+    { ...data.openings[0], id: "102", name: "102", wall: "2a", sourceBuilding: "West", sourceDocumentId: "doc" },
+  ];
+
+  const phase = { id: "phase-1", name: "Phase 1", createdAt: "2026-12-29", data };
+  const normalized = normalizeProject({ data: { ...data, phases: [phase], activePhaseId: phase.id } } as Project).data;
+  assert.deepEqual(normalized.walls.map(row => row.name), ["2a", "2a", "East / 3"]);
+  assert.deepEqual(normalized.openings.map(row => row.wall), ["2a", "2a"]);
+  assert.deepEqual(phaseScheduleRows(normalized).frames.map(frame => frame.depth), ["575", "725"]);
+  assert.deepEqual(derive(normalized).frames.map(frame => frame.depth), ["575", "725"]);
+
+  const east = normalized.walls[0];
+  const renamed = replacePhaseRow(normalized, "walls", east, { ...east, name: "2b" });
+  assert.deepEqual(renamed.openings.map(row => row.wall), ["2b", "2a"]);
 });
