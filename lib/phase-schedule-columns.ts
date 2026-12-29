@@ -19,8 +19,6 @@ export const scheduleColumns: Record<Kind | "doors", ScheduleColumn[]> = {
     { key: "selectedBrand", label: "Selected Brand", calculated: true },
     { key: "selectedComponent", label: "Selected Component", calculated: true },
     { key: "finish", label: "Finish" },
-    { key: "frameCount", label: "Frame Qty", calculated: true },
-    { key: "lineQty", label: "Line Qty", calculated: true },
     { key: "group", label: "HW Group ID" },
     { key: "brand", label: "Brand" },
     { key: "component", label: "HW Component ID" },
@@ -31,6 +29,8 @@ export const scheduleColumns: Record<Kind | "doors", ScheduleColumn[]> = {
     { key: "veBrand", label: "VE Brand" },
     { key: "veComponent", label: "VE Component ID" },
     { key: "veSelected", label: "VE Selected" },
+    { key: "frameCount", label: "Frame Qty", calculated: true },
+    { key: "lineQty", label: "Line Qty", calculated: true },
   ],
   openings: [
     { key: "name", label: "Name" },
