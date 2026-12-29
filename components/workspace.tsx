@@ -42,7 +42,7 @@ import { DeleteTargetDialog, DeletionCleanup } from "./delete-target";
 import { cleanupDeletedFiles, pendingDeletionFiles } from "@/lib/deletion";
 import { AccessManagement } from "./access-management";
 import { canManageProduction, isWorkspaceRole, roleLabels, type WorkspaceRole } from "@/lib/access";
-import { applyCatalogField, catalogFieldValue, filterCatalogs, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort } from "@/lib/catalog-settings";
+import { applyCatalogField, catalogColumns, catalogFieldValue, filterCatalogs, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort } from "@/lib/catalog-settings";
 import {
   Project,
   ProjectDocument,
@@ -347,6 +347,11 @@ export default function Workspace() {
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogSort, setCatalogSort] = useState<CatalogSort>("value");
   const visibleCatalogs = sortCatalogs(filterCatalogs(catalogs, cat, hasCatalogDocuments(cat) ? catalogQuery : ""), catalogSort);
+  const settingsColumns = catalogColumns(cat);
+  const settingsBrandCategory = catalogBrandCategory(cat);
+  const settingsMatchCategory = cutsheetMatchCategory(cat);
+  const settingsBrands = catalogs.filter((row) => row.category === settingsBrandCategory);
+  const settingsMatchOptions = catalogs.filter((row) => row.category === settingsMatchCategory).map((row) => row.value);
   function updateCatalog(row: Pick<Catalog, "id"> & Partial<Catalog>) {
     setCatalogs((rows) => rows.map((existing) => existing.id === row.id ? { ...existing, ...row } : existing));
   }
@@ -2873,43 +2878,37 @@ export default function Workspace() {
                     <table>
                       <thead>
                         <tr>
-                          <th>Value</th>
-                          <th>Created</th>
-                          {catalogBrandCategory(cat) && <th>Brand</th>}
-                          {cutsheetMatchCategory(cat) && <th>Automatic match</th>}
-                          <th>Description</th>
-                          {hasCatalogDocuments(cat) && <th>Document</th>}
-                          <th>Actions</th>
+                          {settingsColumns.map((column) => <th key={column}>{column}</th>)}
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleCatalogs.map((c) => (
-                            <tr key={c.id}>
-                              <td className="strong">
+                        {visibleCatalogs.map((c) => {
+                          const cells = {
+                            Value: <td key="Value" className="strong">
                                 <SettingCell
                                   value={c.value}
                                   label={cat + " value " + c.value}
                                   required
                                   onSave={(value) => saveCatalogField(c.id, "value", value)}
                                 />
-                              </td>
-                              <td className="catalog-created-date">
+                            </td>,
+                            Created: <td key="Created" className="catalog-created-date">
                                 {catalogCreatedDate(c) === "Unknown"
                                   ? <span title="This record was created before creation dates were tracked.">Unknown</span>
                                   : <time dateTime={c.created_at!}>{catalogCreatedDate(c)}</time>}
-                              </td>
-                              {catalogBrandCategory(cat) && <td><HardwareComponentBrand component={c} brands={catalogs.filter((brand) => brand.category === catalogBrandCategory(cat))} demo={demo} onChange={updateCatalog} /></td>}
-                              {cutsheetMatchCategory(cat) && <td><CutsheetMatch component={c} options={catalogs.filter((option) => option.category === cutsheetMatchCategory(cat)).map((option) => option.value)} demo={demo} onChange={updateCatalog} /></td>}
-                              <td>
+                            </td>,
+                            Brand: <td key="Brand"><HardwareComponentBrand component={c} brands={settingsBrands} demo={demo} onChange={updateCatalog} /></td>,
+                            "Automatic match": <td key="Automatic match"><CutsheetMatch component={c} options={settingsMatchOptions} demo={demo} onChange={updateCatalog} /></td>,
+                            Description: <td key="Description">
                                 <SettingCell
                                   value={c.description || ""}
                                   label={cat + " description " + c.value}
                                   multiline
                                   onSave={(value) => saveCatalogField(c.id, "description", value)}
                                 />
-                              </td>
-                              {hasCatalogDocuments(cat) && <td><HardwareComponentDocument component={c} demo={demo} onChange={updateCatalog} /></td>}
-                              <td>
+                            </td>,
+                            Document: <td key="Document"><HardwareComponentDocument component={c} demo={demo} onChange={updateCatalog} /></td>,
+                            Actions: <td key="Actions">
                                 <button
                                   className="icon-button"
                                   aria-label={"Edit " + c.value}
@@ -2924,10 +2923,11 @@ export default function Workspace() {
                                 >
                                   <Trash2 size={16} />
                                 </button>
-                              </td>
-                            </tr>
-                          ))}
-                        {!visibleCatalogs.length && <tr><td colSpan={4 + Number(Boolean(catalogBrandCategory(cat))) + Number(Boolean(cutsheetMatchCategory(cat))) + Number(hasCatalogDocuments(cat))}>{catalogQuery && hasCatalogDocuments(cat) ? "No records match your search." : "No options yet."}</td></tr>}
+                            </td>,
+                          };
+                          return <tr key={c.id}>{settingsColumns.map((column) => cells[column])}</tr>;
+                        })}
+                        {!visibleCatalogs.length && <tr><td colSpan={settingsColumns.length}>{catalogQuery && hasCatalogDocuments(cat) ? "No records match your search." : "No options yet."}</td></tr>}
                       </tbody>
                     </table>
                   </div>

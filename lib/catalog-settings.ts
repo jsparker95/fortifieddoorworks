@@ -1,8 +1,24 @@
 import type { Catalog } from "./types";
-import { catalogBrandCategory } from "./cutsheets";
+import { catalogBrandCategory, cutsheetMatchCategory, hasCatalogDocuments } from "./cutsheets";
 
 export type CatalogField = "value" | "description";
 export type CatalogSort = "value" | "newest" | "oldest";
+
+type CatalogColumn = "Brand" | "Value" | "Document" | "Description" | "Created" | "Automatic match" | "Actions";
+
+export function catalogColumns(category: string): CatalogColumn[] {
+  if (category === "Hardware components") {
+    return ["Brand", "Value", "Document", "Description", "Created", "Actions"];
+  }
+
+  const columns: CatalogColumn[] = ["Value", "Created"];
+  if (catalogBrandCategory(category)) columns.push("Brand");
+  if (cutsheetMatchCategory(category)) columns.push("Automatic match");
+  columns.push("Description");
+  if (hasCatalogDocuments(category)) columns.push("Document");
+  columns.push("Actions");
+  return columns;
+}
 
 function createdTime(row: Catalog): number | null {
   const time = row.created_at ? Date.parse(row.created_at) : NaN;

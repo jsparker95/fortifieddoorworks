@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyCatalogField, catalogFieldValue } from "../lib/catalog-settings";
+import { applyCatalogField, catalogColumns, catalogFieldValue } from "../lib/catalog-settings";
 import { sortCatalogs, catalogCreatedDate } from "../lib/catalog-settings";
 import type { Catalog } from "../lib/types";
 
@@ -8,6 +8,12 @@ const rows = [
   { id: "a", category: "Door brands", value: "DCI", description: "Original" },
   { id: "b", category: "Windows", value: "Glass", description: "" },
 ];
+
+test("hardware components put brand first and created before actions", () => {
+  assert.deepEqual(catalogColumns("Hardware components"), ["Brand", "Value", "Document", "Description", "Created", "Actions"]);
+  assert.deepEqual(catalogColumns("Door cutsheets"), ["Value", "Created", "Brand", "Automatic match", "Description", "Document", "Actions"]);
+  assert.deepEqual(catalogColumns("Door brands"), ["Value", "Created", "Description", "Actions"]);
+});
 
 test("creation sorting uses timestamps, puts unknowns last in both directions, and preserves input", () => {
   const data: Catalog[] = [
