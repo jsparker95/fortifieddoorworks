@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, PanelRightClose, PanelRightOpen, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { Kind, ProjectDocument, ProjectPhase, Row } from "@/lib/types";
 import { projectFileFolders, type InstallerPlanPage, type ProjectFileFolder } from "@/lib/project-file-folders";
@@ -22,6 +22,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   useEffect(() => { latestDocument.current = document; }, [document]);
   const [name, setName] = useState(document.file_name);
   const [tab, setTab] = useState<"details" | "extraction">("details");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [folder, setFolder] = useState(document.folder || "");
   const [revision, setRevision] = useState(document.revision_label || "");
   const [sheet, setSheet] = useState("");
@@ -103,6 +104,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   }
 
   const isPdf = extension === "pdf";
+  const sidebarToggleLabel = sidebarCollapsed ? "Expand file settings" : "Collapse file settings";
   const hasChanges = name.trim() !== document.file_name || description.trim() !== (document.description || "") ||
     folder !== (document.folder || "") || revision.trim() !== (document.revision_label || "");
   const linked = phases.some((item) => item.data.installerPlanPages?.some((shortcut) => shortcut.documentId === document.id));
@@ -111,16 +113,20 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
       <div><h2 id="project-file-title">{document.file_name}</h2><p>{document.page_count ? `${document.page_count} pages · ` : ""}{document.status.replaceAll("_", " ")}</p></div>
       <div className="actions">
         {url && <a className="button secondary" href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Open in new tab</a>}
+        {isPdf && <button type="button" className="icon-button" aria-label={sidebarToggleLabel} title={sidebarToggleLabel}
+          aria-expanded={!sidebarCollapsed} aria-controls="project-file-sidebar" onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>
+          {sidebarCollapsed ? <PanelRightOpen size={20} aria-hidden="true" /> : <PanelRightClose size={20} aria-hidden="true" />}
+        </button>}
         <button type="button" className="icon-button" aria-label="Close file details" onClick={onClose}><X size={20} /></button>
       </div>
     </header>
-    <div className="project-file-view">
+    <div className="project-file-view" data-sidebar-collapsed={sidebarCollapsed}>
       <div className="project-file-preview">
         {!url ? <p>{error ? "Preview could not be loaded. Close and reopen this file to try again." : "Loading file preview…"}</p> : previewable ?
           <iframe title={`Preview of ${document.file_name}`} src={url} /> :
           <p>A preview is unavailable for this format. Open it in a new tab to view or download it.</p>}
       </div>
-      <aside className="project-file-sidebar" aria-label="File settings and extraction">
+      <aside id="project-file-sidebar" className="project-file-sidebar" aria-label="File settings and extraction" hidden={sidebarCollapsed}>
         <nav className="project-file-tabs" aria-label="File sections">
           <button type="button" aria-pressed={tab === "details"} onClick={() => setTab("details")}>File details</button>
           {isPdf && <button type="button" aria-pressed={tab === "extraction"} onClick={() => setTab("extraction")}>Extraction</button>}
