@@ -243,7 +243,7 @@ export async function publishProgress(jobId: string, final = false) {
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
       const updated = { ...phase, data: { ...phase.data } };
       for (const [kind, incoming] of Object.entries(additions)) {
-        const names = new Set((incoming || []).map(qualifiedTypeLabel));
+        const names = new Set((incoming || []).map(row => row.name));
         const existing = (phase.data[kind as Kind] || []).filter(row => !(row.sourceDocumentId === document.id && row.reviewState === "ai-draft" && (
           (kind === "openings" && obsoletePages.has(`${row.countSource === "plan-symbol" ? "plan" : "doors"}:${row.sourcePage}`))
           || (kind === "openings" && catalogPages.has(Number(row.sourcePage)))
