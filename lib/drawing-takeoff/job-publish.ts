@@ -16,7 +16,7 @@ import { VECTOR_VERSION } from "./vector-pdf";
 import { canonicalBuilding, referencedDoorTypes, reconcileInventoriedRows,currentTaskInventory, isOpeningRowTypeEvidence, type Opening } from "./indexing";
 import { deduplicateDoors, normalizeMark } from "./geometry";
 import { applyPhaseWrite, type PhaseWritePlan } from "./phase-write";
-import { mapAnalysisToPhaseRows, mergePhaseCandidateRows, phaseCandidateKey } from "./phase-import";
+import { mapAnalysisToPhaseRows, mergePhaseCandidateRows, phaseCandidateKey, qualifiedTypeLabel, usePlanTypeLabels } from "./phase-import";
 import { loadJob, listExtractionTasks, readIndex, updateJob, PUBLICATION_VERSION } from "./job-store";
 import type { Kind, ProjectPhase } from "../types";
 import {catalogOpeningKey} from './annotation-candidates';
@@ -243,16 +243,16 @@ export async function publishProgress(jobId: string, final = false) {
       if (!phase) throw new Error("The target phase was removed before draft rows could be saved.");
       const updated = { ...phase, data: { ...phase.data } };
       for (const [kind, incoming] of Object.entries(additions)) {
-        const names = new Set((incoming || []).map(row => row.name));
+        const names = new Set((incoming || []).map(qualifiedTypeLabel));
         const existing = (phase.data[kind as Kind] || []).filter(row => !(row.sourceDocumentId === document.id && row.reviewState === "ai-draft" && (
           (kind === "openings" && obsoletePages.has(`${row.countSource === "plan-symbol" ? "plan" : "doors"}:${row.sourcePage}`))
           || (kind === "openings" && catalogPages.has(Number(row.sourcePage)))
           || (kind === "doorTypes" && !row.sourceCatalogDefinition && obsoletePages.has(`types:${row.sourcePage}`))
           || (kind === "walls" && obsoletePages.has(`walls:${row.sourcePage}`))
           || (kind === "hardware" && obsoletePages.has(`hardware:${row.sourcePage}`))
-          || (kind === "doorTypes" && row.sourcePlaceholder === true && !names.has(row.name))
+          || (kind === "doorTypes" && row.sourcePlaceholder === true && !names.has(qualifiedTypeLabel(row)))
           || ((kind === "doorTypes" || kind === "walls") && !row.sourceCatalogDefinition && row.sourcePlaceholder !== true && obsoleteDefinitionKeys.has(String(row.sourceCandidateKey)))
-          || (kind === "walls" && obsoleteWallCaptions.has(`${row.sourcePage}:${row.name}`.toUpperCase()))
+          || (kind === "walls" && obsoleteWallCaptions.has(`${row.sourcePage}:${qualifiedTypeLabel(row)}`.toUpperCase()))
         )));
         const incomingKeys = new Set((incoming || []).map(row => row.sourceCandidateKey));
         updated.data[kind as Kind] = mergePhaseCandidateRows(existing, incoming || []).filter(row => !(kind === "hardware"
@@ -260,6 +260,7 @@ export async function publishProgress(jobId: string, final = false) {
           && groundedHardwareSets.has(`${row.sourcePage}:${hardwareSetKey(String(row.group || ""))}`)
           && !incomingKeys.has(row.sourceCandidateKey)));
       }
+      updated.data = usePlanTypeLabels(updated.data);
       const next = { ...project.data, phases: phases.map(row => row.id === phase.id ? updated : row),
         ...(project.data.activePhaseId === phase.id ? updated.data : {}) };
       const { data: written, error: writeError } = await db.from("projects").update({ data: next }).eq("id", job.project_id).eq("version", project.version).select("id").maybeSingle();

@@ -64,7 +64,7 @@ import {
   resolvePhaseForOpening,
   replacePhaseRow,
 } from "@/lib/phases";
-import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
+import { mergePhaseCandidateRows, phaseHasTakeoffData, usePlanTypeLabels } from "@/lib/drawing-takeoff/phase-import";
 import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
@@ -2875,8 +2875,8 @@ export default function Workspace() {
                     if (!targetPhase) throw new Error("The selected phase could not be found.");
                     if (onlyIfEmpty && phaseHasTakeoffData(targetPhase.data)) return false;
                     const phases = (data.phases || []).map((phase) => phase.id === phaseId ? {
-                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(rows).map(([kind, additions]) =>
-                        [kind, mergePhaseCandidateRows(phase.data[kind as Kind] || [], additions || [])])) },
+                      ...phase, data: usePlanTypeLabels({ ...phase.data, ...Object.fromEntries(Object.entries(rows).map(([kind, additions]) =>
+                        [kind, mergePhaseCandidateRows(phase.data[kind as Kind] || [], additions || [])])) }),
                     } : phase);
                     const current = phases.find((phase) => phase.id === data.activePhaseId);
                     const next = { ...active, data: { ...data, ...(current?.data || {}), phases } };

@@ -8,6 +8,14 @@ import { test } from "node:test";
 import { extractionPromptContext, extractionPromptDefaults, type ExtractionPrompt } from "../lib/extraction-prompts";
 import { accessDatabase, asUser, identities } from "./access-db";
 
+test("wall and door type naming guidance applies to defaults and to edited prompts", () => {
+  const wallRule = "Use the printed wall type label or number. Omit project and building names and drawing detail bubbles.";
+  assert.ok(extractionPromptContext("walls", []).includes(wallRule));
+  assert.equal(extractionPromptContext("walls", [{ task: "walls", instructions: wallRule }]), `Walls: ${wallRule}`);
+  assert.match(extractionPromptContext("types", [{ task: "doorTypes", instructions: "Review glazing." }]),
+    /Review glazing\.\nUse the printed door type code .*Omit project and building names\./);
+});
+
 test("extraction guidance reflects the latest saved settings for each stage", async () => {
   const db = await accessDatabase();
   try {

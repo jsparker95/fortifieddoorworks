@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Kind, PhaseContent, Row } from "../types";
-import { mergePhaseCandidateRows, phaseKinds } from "./phase-import";
+import { mergePhaseCandidateRows, phaseKinds, qualifiedTypeLabel, usePlanTypeLabels } from "./phase-import";
 import { hardwareSetKey } from "./references";
 import type { ExtractionWriteMode } from "./start-request";
 
@@ -32,7 +32,8 @@ function sameOpening(a: Row, b: Row) {
 function sameScheduleRow(kind: Kind, a: Row, b: Row) {
   if (a.sourceCandidateKey && a.sourceCandidateKey === b.sourceCandidateKey) return true;
   if (kind === "openings") return sameOpening(a, b);
-  if (kind !== "hardware") return normalized(a.name) === normalized(b.name);
+  if (kind !== "hardware") return normalized(a.name) === normalized(b.name)
+    || normalized(qualifiedTypeLabel(a)) === normalized(qualifiedTypeLabel(b));
   if (a.sourceDocumentId && a.sourceDocumentId === b.sourceDocumentId && a.sourcePage === b.sourcePage
       && a.sourceHardwareLine !== undefined && b.sourceHardwareLine !== undefined
       && a.sourceHardwareLine !== b.sourceHardwareLine) return false;
@@ -68,5 +69,5 @@ export function applyPhaseWrite(phase: PhaseContent, additions: Partial<Record<K
     }
     changed = true;
   }
-  return { data, changed, skipped };
+  return { data: changed ? usePlanTypeLabels(data) : data, changed, skipped };
 }
