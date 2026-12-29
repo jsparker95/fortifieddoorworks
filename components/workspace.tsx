@@ -1181,6 +1181,7 @@ export default function Workspace() {
       return;
     }
     const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow), active.name, active.building) };
+    activeRef.current = next;
     setError("");
     update(next);
     await saveProject(next);
@@ -2059,13 +2060,15 @@ export default function Workspace() {
         return text ? <span className="phase-cell-value" title={text}>{text}</span> : <span className="faint">—</span>;
       }
       const choices = optionsForCell(row, field);
-      if (framesGrid && key === "anchor" && choices) {
-        const saved = str(sourceRows?.get(row.id)?.anchor).trim();
-        const autoLabel = !saved && displayValue ? `${displayValue} (auto)` : "Auto";
-        const title = /^std$/i.test(displayValue) && row.depth ? `${displayValue} · Jamb depth ${row.depth}` : displayValue;
-        return <select aria-label="Edit Anchor" title={title || undefined} value={saved} disabled={busy}
-          onChange={event => void saveGridCell("openings", row, key, event.target.value)}>
-          <option value="">{autoLabel}</option>
+      if (framesGrid && field.catalogOnly && choices) {
+        const saved = str(sourceRows?.get(row.id)?.[key]).trim();
+        const isAnchor = key === "anchor";
+        const automatic = !saved && displayValue ? `${displayValue} (auto)` : "Auto";
+        const title = isAnchor && /^std$/i.test(displayValue) && row.depth
+          ? `${displayValue} · Jamb depth ${row.depth}` : displayValue;
+        return <select aria-label={`Edit ${label}`} title={title || undefined} value={saved} disabled={busy}
+          onChange={event => void saveGridCell(kind, row, key, event.target.value)}>
+          <option value="">{isAnchor ? automatic : "—"}</option>
           {saved && !choices.includes(saved) && <option value={saved}>{saved}</option>}
           {choices.map(option => <option key={option} value={option}>{option}</option>)}
         </select>;
