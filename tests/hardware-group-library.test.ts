@@ -33,6 +33,15 @@ test("a reviewed template copies its components and links one opening using the 
   assert.throws(() => addHardwareGroup(phase, { ...example, components: [{ ...example.components[0], qty: null }] }, "Riser"), /valid components and quantities/);
 });
 
+test("suggestions use the opening's requirements and ignore the building name prefix", () => {
+  const office = { ...example, id: "office", name: "Office" };
+  const panic = { ...example, id: "panic", name: "Panic Entry" };
+  const opening = { id: "129", sourceBuilding: "DWORQ Office Building", group: "DWORQ Office Building / PANIC HARDWARE REQUIRED" };
+  assert.deepEqual(suggestHardwareGroups([office, panic], opening), [panic]);
+  assert.deepEqual(suggestHardwareGroups([office, panic], { ...opening, group: "DWORQ Office Building / /" }), []);
+  assert.deepEqual(suggestHardwareGroups([office, panic], { ...opening, room: "Office", group: "" }), [office]);
+});
+
 test("component sorting keeps groups together and marks the boundaries without blank rows", () => {
   const rows = [
     { id: "1", group: "G1", component: "Z" },

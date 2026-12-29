@@ -30,9 +30,15 @@ export function HardwareGroupPicker({ openings, onAdd, suggested = false }: {
   const template = available.find(group => group.id === selectedGroup);
   const id = groupId ?? String(opening?.group || (template ? [template.name, template.family, template.finish].filter(Boolean).join(" · ") : ""));
   const complete = template && validTemplateLines(template.components, true);
+  const groupLabel = (group: HardwareGroupTemplate) => [group.family, group.name, group.finish].filter(Boolean).join(" · ");
 
   function option(group: HardwareGroupTemplate) {
-    return <option key={group.id} value={group.id}>{[group.family, group.name, group.finish].filter(Boolean).join(" · ")}</option>;
+    return <option key={group.id} value={group.id}>{groupLabel(group)}</option>;
+  }
+
+  function selectGroup(id: string) {
+    setSelectedGroup(id);
+    setGroupId(undefined);
   }
 
   async function add() {
@@ -64,15 +70,17 @@ export function HardwareGroupPicker({ openings, onAdd, suggested = false }: {
           <option value="">Add without assigning an opening</option>
           {liveOpenings.map(row => <option value={row.id} key={row.id}>{[row.name, row.room, row.sourceBuilding].filter(Boolean).join(" · ")}</option>)}
         </select></label>
-        <label>Library group<select aria-label="Library group" value={selectedGroup} disabled={saving} onChange={event => {
-          setSelectedGroup(event.target.value); setGroupId(undefined);
-        }}>
+        <label>Library group<select aria-label="Library group" value={selectedGroup} disabled={saving} onChange={event => selectGroup(event.target.value)}>
           <option value="">Choose a hardware group</option>
           {matching.length > 0 && <optgroup label="Matches opening details">{matching.map(option)}</optgroup>}
           {otherGroups.length > 0 && <optgroup label={matching.length ? "Other library groups" : "All library groups"}>{otherGroups.map(option)}</optgroup>}
         </select></label>
         <label>Phase group ID<input value={id} disabled={saving} onChange={event => setGroupId(event.target.value)} /></label>
       </div>
+      {matching.length > 0 && <div className={styles.actions} role="group" aria-label="Suggested matches">
+        {matching.map(group => <button key={group.id} type="button" className="button secondary"
+          aria-pressed={group.id === selectedGroup} disabled={saving} onClick={() => selectGroup(group.id)}>{groupLabel(group)}</button>)}
+      </div>}
       {suggested && opening && !matching.length && <p>No close match from this opening’s details. Choose a group from the library if one applies.</p>}
       {template && <>
         <ul className={styles.preview} aria-label="Components to review">
