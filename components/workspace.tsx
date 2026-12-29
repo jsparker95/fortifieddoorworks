@@ -68,6 +68,7 @@ import {
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "@/lib/project-hardware-groups";
 import { duplicateProject } from "@/lib/duplicate-project";
+import { anchorOptions } from "@/lib/frame-anchors";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
 import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "@/lib/hardware-group-id";
@@ -537,9 +538,10 @@ export default function Workspace() {
   const productionProgress = fulfillmentMode
     ? (milestoneTotal ? Math.round(100 * modeProgress.reduce((sum, row) => sum + row.count, 0) / milestoneTotal) : 0)
     : (derived?.progress || 0);
+  const frameAnchorOptions = useMemo(() => anchorOptions(catalogs), [catalogs]);
   const scheduleRows = useMemo(
-    () => active && phaseDetail ? phaseScheduleRows(active.data) : null,
-    [active, phaseDetail],
+    () => active && phaseDetail ? phaseScheduleRows(active.data, frameAnchorOptions) : null,
+    [active, phaseDetail, frameAnchorOptions],
   );
   const groupScopes = useMemo(() => active
     ? hardwareGroupScopes(active.data, active.name, activePhase(active.data).name)
@@ -1164,7 +1166,7 @@ export default function Workspace() {
       setError(`${field.label} is required.`);
       return;
     }
-    if (field && choices?.length && value && !choices.includes(String(value))) {
+    if (field && (choices?.length || columnKey === "anchor") && value && !choices?.includes(String(value))) {
       setError(`Choose an existing ${field.label.toLowerCase()}, or add it in Settings first.`);
       return;
     }
@@ -1381,10 +1383,10 @@ export default function Workspace() {
         const opts = fields(kind, active.data, catalogs, vendors);
         for (const f of opts) {
           if (
-            f.options?.length &&
+            (f.options?.length || f.key === "anchor") &&
             r[f.key] &&
             r[f.key] !== row?.[f.key] &&
-            !f.options.includes(str(r[f.key]))
+            !f.options?.includes(str(r[f.key]))
           ) {
             setError(
               `Choose an existing ${f.label.toLowerCase()}, or add it in Settings first.`,
@@ -1900,7 +1902,7 @@ export default function Workspace() {
                 throw new Error(
                   `Row ${i + 2}: ${f.label} must be a non-negative number.`,
                 );
-              if (f.key !== "group" && f.options?.length && value && !f.options.includes(value))
+              if (f.key !== "group" && (f.options?.length || f.key === "anchor") && value && !f.options?.includes(value))
                 throw new Error(`Row ${i + 2}: unknown ${f.label}: ${value}`);
             });
             if (row.group) {
@@ -2001,7 +2003,7 @@ export default function Workspace() {
       const candidate: Row = { ...draft, id: crypto.randomUUID() };
       for (const field of draftFields) {
         const choices = optionsForCell(candidate, field);
-        if (choices?.length && candidate[field.key] && !choices.includes(str(candidate[field.key]))) {
+        if ((choices?.length || field.key === "anchor") && candidate[field.key] && !choices?.includes(str(candidate[field.key]))) {
           setError(`Choose an existing ${field.label.toLowerCase()}, or add it in Settings first.`);
           return false;
         }
@@ -2056,6 +2058,17 @@ export default function Workspace() {
         return text ? <span className="phase-cell-value" title={text}>{text}</span> : <span className="faint">—</span>;
       }
       const choices = optionsForCell(row, field);
+      if (framesGrid && key === "anchor" && choices) {
+        const saved = str(sourceRows?.get(row.id)?.anchor).trim();
+        const autoLabel = !saved && displayValue ? `${displayValue} (auto)` : "Auto";
+        const title = /^std$/i.test(displayValue) && row.depth ? `${displayValue} · Jamb depth ${row.depth}` : displayValue;
+        return <select aria-label="Edit Anchor" title={title || undefined} value={saved} disabled={busy}
+          onChange={event => void saveGridCell("openings", row, key, event.target.value)}>
+          <option value="">{autoLabel}</option>
+          {saved && !choices.includes(saved) && <option value={saved}>{saved}</option>}
+          {choices.map(option => <option key={option} value={option}>{option}</option>)}
+        </select>;
+      }
       if (field.type === "checkbox") return <input type="checkbox" aria-label={`Edit ${label}`} checked={!!value} disabled={busy} onChange={(event) => void saveGridCell(kind, row, key, event.target.checked)} />;
       const editorProps = {
         "aria-label": `Edit ${label}`,
@@ -2063,7 +2076,12 @@ export default function Workspace() {
         disabled: busy,
         defaultValue: String(value ?? ""),
         onBlur: (event: FocusEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-          if (event.currentTarget.value !== String(value ?? "")) void saveGridCell(kind, row, key, event.currentTarget.value);
+          const next = event.currentTarget.value;
+          if (framesGrid && key === "anchorQty" && !next && !str(sourceRows?.get(row.id)?.anchorQty).trim()) {
+            event.currentTarget.value = str(value);
+            return;
+          }
+          if (next !== String(value ?? "")) void saveGridCell(kind, row, key, next);
         },
       };
       if (key === "group") {
@@ -2251,7 +2269,11 @@ export default function Workspace() {
                     return <td key={column.key} className={`inline-draft-cell${index === 0 ? " strong" : ""}`}>
                       {wideGrid && <span className="phase-cell-label">{column.label}</span>}
                       <div className="phase-cell-content">
-                      {fieldKey === "group" && choices?.length ? <select aria-label={field.label} value={str(value)} disabled={busy}
+                      {fieldKey === "anchor" && choices ? <select aria-label={field.label} value={str(value)} disabled={busy}
+                        onChange={event => updateDraft(fieldKey, event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }}>
+                        <option value="">Auto</option>
+                        {choices.map(option => <option key={option} value={option}>{option}</option>)}
+                      </select> : fieldKey === "group" && choices?.length ? <select aria-label={field.label} value={str(value)} disabled={busy}
                         onChange={event => updateDraft(fieldKey, event.target.value)} onBlur={() => { if (draftHasValue) saveDraft(); }}>
                         <option value="">—</option><HardwareGroupOptions values={choices} scopes={groupScopes} current={str(value)} />
                       </select> : field.type === "checkbox" ? <input aria-label={field.label} type="checkbox" checked={!!value} disabled={busy} onChange={(event) => updateDraft(fieldKey, event.target.checked)} onBlur={() => { if (draftHasValue) saveDraft(); }} /> : <>
@@ -2790,7 +2812,7 @@ export default function Workspace() {
                     Shared options for door schedules, frames, and hardware.
                   </p>
                 </div>
-                {cat !== "Project statuses" && cat !== "AI Prompts" && <button
+                {cat !== "Project statuses" && cat !== "AI Prompts" && cat !== "Anchors" && <button
                   className="button"
                   onClick={() => settingsEditor("catalogs")}
                 >
@@ -2830,6 +2852,7 @@ export default function Workspace() {
                       <p>Edit any value or description. Changes save when you leave the field.</p>
                       {hasCatalogDocuments(cat) && <p>Attach the reference PDF for this product. Door and frame cutsheets can match a brand and material/type automatically, or be chosen when editing the schedule.</p>}
                     </div>
+                    {cat === "Anchors" && <button type="button" className="button" onClick={() => settingsEditor("catalogs")}><Plus size={16} /> Add anchor</button>}
                   </div>
                   <div className="hardware-settings-search">
                     {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={`Search ${cat.toLowerCase()} by value or description`} placeholder="Search value or description…" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
@@ -3324,6 +3347,7 @@ export default function Workspace() {
                 />
                 <AnchorPackage
                   data={activePhase(active.data).data}
+                  anchorOptions={frameAnchorOptions}
                   onChange={(phaseData) => updateData({ ...active.data, ...phaseData })}
                 />
                 <InstallationEstimator

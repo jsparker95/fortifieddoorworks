@@ -1,3 +1,4 @@
+import { anchorOptions } from "./frame-anchors";
 import { Catalog, Kind, ProjectData, Vendor } from "./types";
 export type Field = {
   key: string;
@@ -21,6 +22,7 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
       { key: "name", label: "Wall type", required: true },
       { key: "size", label: "Frame depth / wall size", required: true },
       { key: "finishedThickness", label: "Finished wall thickness" },
+      { key: "construction", label: "Anchor substrate", options: ["Concrete", "Stud", "Other"] },
       { key: "description", label: "Assembly notes", type: "textarea" },
       { key: "layers", label: "Layers / construction", type: "textarea" },
     ];
@@ -95,8 +97,8 @@ export function fields(kind: Kind, d: ProjectData, c: Catalog[], vendors: Vendor
     { key: "frameMaterial", label: "Frame material" },
     { key: "frameFinish", label: "Frame finish" },
     { key: "frameCutsheet", label: "Frame cutsheet (blank = automatic match)", options: options("Frame cutsheets") },
-    { key: "anchor", label: "Anchor", options: options("Anchors") },
-    { key: "anchorQty", label: "Anchors per frame", type: "number" },
+    { key: "anchor", label: "Anchor", options: anchorOptions(c) },
+    { key: "anchorQty", label: "Anchor Qty", type: "number" },
     { key: "qty", label: "Source quantity / note" },
     { key: "pieceRateHours", label: "Frame piece-rate credit (hours)", type: "number" },
     { key: "pr", label: "P.R. / special requirements" },

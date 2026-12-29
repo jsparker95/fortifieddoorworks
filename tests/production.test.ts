@@ -277,3 +277,34 @@ test("pasted CSV preserves quoted components, newlines and empty cells", () => {
   ]);
   assert.throws(() => parseTable('a,b\n"unclosed'));
 });
+
+test("Frames resolves catalog anchors and height quantities from the linked wall", () => {
+  const data = sample();
+  data.walls = [
+    { id: "concrete", name: "W1", size: "5-3/4", finishedThickness: "5-1/2", description: "Poured concrete" },
+    { id: "stud", name: "W2", size: "7-1/4", layers: "Metal studs; gypsum board" },
+    { id: "ambiguous", name: "W3", size: "6", description: "Concrete or stud" },
+  ];
+  const frame = data.openings[0];
+  data.openings = [
+    { ...frame, id: "std", frameType: "STD", height: "6/8", qty: "12 per source" },
+    { ...frame, id: "slv", frameType: "PD", height: "7′-0″" },
+    { ...frame, id: "lag", frameType: "PD", wall: "W2", height: '96"' },
+    { ...frame, id: "unknown", frameType: "PD", wall: "W3", height: "7/2" },
+    { ...frame, id: "cpd", frameType: "CPD", height: "8/0" },
+    { ...frame, id: "manual", frameType: "PD", anchor: "BLT", anchorQty: 3 },
+  ];
+  const catalog = ["STD", "SLV", "LAG", "BLT", "SLF", "Caps"];
+  const frames = phaseScheduleRows(data, catalog).frames;
+  assert.deepEqual(frames.map(row => [row.anchor, row.anchorQty]), [
+    ["STD", 6], ["SLV", 6], ["LAG", 8], ["", ""], ["Caps", ""], ["BLT", 3],
+  ]);
+  assert.equal(frames[0].qty, "12 per source");
+  assert.ok(derive(data, catalog).anchorTakeoff.some(row =>
+    row.name === "STD" && row.size === "5-3/4" && row.count === 6));
+  assert.ok(!derive(data, catalog).anchorTakeoff.some(row => row.name === "Caps"));
+  assert.equal(phaseScheduleRows(data, []).frames[1].anchor, "");
+  data.walls[2].construction = "Stud";
+  assert.equal(phaseScheduleRows(data, catalog).frames[3].anchor, "LAG");
+  assert.equal(phaseScheduleRows(data, catalog).frames[3].anchorQty, "");
+});
