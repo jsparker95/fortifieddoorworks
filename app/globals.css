@@ -2826,13 +2826,50 @@ th,
   cursor: pointer;
   font-weight: 650;
 }
-.phase-schedule-table [data-hardware-band="0"] { --hardware-band: #8c98a6; }
-.phase-schedule-table [data-hardware-band="1"] { --hardware-band: #e4e8ec; }
-.phase-schedule-table [data-hardware-band] > td:first-child { border-inline-start: 3px solid var(--hardware-band); }
-.phase-schedule-table [data-hardware-group-start] > td { border-block-start: 2px solid #d9dee3; }
+.phase-hardware-table [data-hardware-band="0"] {
+  --hardware-band: #778798;
+  --hardware-row-bg: #fff;
+  --hardware-heading-bg: #eef1f4;
+}
+.phase-hardware-table [data-hardware-band="1"] {
+  --hardware-band: #a0acb8;
+  --hardware-row-bg: #f2f5f8;
+  --hardware-heading-bg: #e3eaf1;
+}
+.phase-hardware-table tbody tr[data-hardware-band] { background: var(--hardware-row-bg); }
+.phase-hardware-table [data-hardware-band] > td:first-child { border-inline-start: 4px solid var(--hardware-band); }
+.phase-hardware-table .phase-hardware-group-heading > td {
+  padding: 5px 8px;
+  background: var(--hardware-heading-bg);
+  border-block: 1px solid #c8d1db;
+  color: var(--ink);
+  font-weight: 700;
+}
+.hardware-brand-content { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.hardware-draft-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #fff0e6;
+  color: #8a3c10;
+}
 @container phase-content (max-width: 960px) {
-  .phase-stacked-table [data-hardware-band] { border-inline-start: 3px solid var(--hardware-band); }
-  .phase-stacked-table [data-hardware-band] > td:first-child,
-  .phase-stacked-table [data-hardware-group-start] > td { border: 0; }
-  .phase-stacked-table [data-hardware-group-start] { border-block-start: 2px solid #d9dee3; }
+  .phase-hardware-table tbody tr[data-hardware-band] { border-inline-start: 4px solid var(--hardware-band); }
+  .phase-hardware-table [data-hardware-band] > td:first-child { border-inline-start: 0; }
+  .phase-hardware-table tbody .phase-hardware-group-heading {
+    display: block;
+    padding: 0;
+  }
+}
+@container phase-content (min-width: 961px) {
+  .phase-hardware-table th.schedule-row-actions { width: 76px; }
+  .phase-hardware-table .phase-row-actions .row-actions { flex-wrap: nowrap; }
+  .phase-hardware-table .phase-cell-value {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
