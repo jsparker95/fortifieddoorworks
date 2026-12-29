@@ -57,11 +57,35 @@ export function inventoryWallNotes(page: PageIndex): Wall[] {
   }));
 }
 
-export function reconcileWallNotes(page: PageIndex, generated: Wall[]): Wall[] {
+export function reconcileWallNotes(page: PageIndex, generated: Wall[], detailNumbers = numberedWallDetails(page)): Wall[] {
   const printed = inventoryWallNotes(page);
   const codes = new Set(printed.map(row => row.code.toUpperCase()));
   const captions = new Set(wallCaptionAliases(printed));
-  return [...printed, ...generated.filter(row => !codes.has(row.code.trim().toUpperCase()) && !captions.has(row.code.trim().toUpperCase()))];
+  const normalized = generated.map(row => {
+    const number = detailNumbers.get(row.code.trim().toUpperCase());
+    return number ? { ...row, code: number } : row;
+  });
+  return [...printed, ...normalized.filter(row => !codes.has(row.code.trim().toUpperCase()) && !captions.has(row.code.trim().toUpperCase()))];
+}
+
+/** The detail bubble identifies the drawing. Its adjacent caption identifies the wall type. */
+export function numberedWallDetails(page: PageIndex) {
+  const numbers = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  const bubbles = page.boxes.filter(box => /^[A-Z]\d{1,2}$/i.test(box.text.trim()));
+  for (const caption of page.boxes) {
+    const number = /^WALL\s+TYPE\s*#\s*(\d+)$/i.exec(caption.text.trim())?.[1];
+    if (!number) continue;
+    const adjacent = bubbles.filter(box => caption.x - (box.x + box.width) >= -caption.height / 4
+      && caption.x - (box.x + box.width) <= caption.height * 2
+      && Math.abs(caption.y - box.y) <= caption.height);
+    if (adjacent.length !== 1) continue;
+    const code = adjacent[0].text.trim().toUpperCase();
+    if (numbers.has(code) && numbers.get(code) !== number) ambiguous.add(code);
+    numbers.set(code, number);
+  }
+  for (const code of ambiguous) numbers.delete(code);
+  return numbers;
 }
 
 /** A diagram caption must not become a second type beside its printed code. */

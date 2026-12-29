@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { inventoryWallNotes, reconcileWallNotes } from "../lib/drawing-takeoff/wall-evidence";
 import { mapAnalysisToPhaseRows, mergePhaseCandidateRows } from "../lib/drawing-takeoff/phase-import";
+import type { PageIndex } from "../lib/drawing-takeoff/indexing";
 
 for (const page of [12, 26]) test(`partition page ${page} keeps notes with their own diagram`, () => {
   const source = JSON.parse(fs.readFileSync(`tests/fixtures/schedules/rockingham-walls-${page}.json`, "utf8"));
@@ -43,4 +44,18 @@ test("corrected wall drafts retain IDs and reviewed values; unknown layouts reta
   const reviewed = { ...old, reviewState: "human-reviewed" };
   assert.deepEqual(mergePhaseCandidateRows([reviewed], incoming), [reviewed]);
   assert.deepEqual(reconcileWallNotes({ ...source, boxes: [] }, [prior]), [prior]);
+});
+
+test("a wall type uses the numbered diagram caption beside its detail bubble", () => {
+  const page: PageIndex = { page: 2, width: 500, height: 600, rotation: 0, lines: [], text: "", boxes: [
+    { text: "A0", x: 20, y: 210, width: 18, height: 14 },
+    { text: "WALL TYPE #16", x: 39, y: 201, width: 95, height: 14 },
+    { text: "A5", x: 300, y: 210, width: 18, height: 14 },
+    { text: "WALL TYPE #1", x: 319, y: 201, width: 95, height: 14 },
+  ] };
+  const generated = ["A0", "A5", "A2"].map(code => ({
+    code, description: "Metal studs", finishedThickness: "", layers: [], sourcePage: 2, evidence: code, confidence: .9,
+  }));
+  assert.deepEqual(reconcileWallNotes(page, generated).map(row => row.code), ["16", "1", "A2"]);
+  assert.equal(reconcileWallNotes(page, generated)[0].description, "Metal studs");
 });

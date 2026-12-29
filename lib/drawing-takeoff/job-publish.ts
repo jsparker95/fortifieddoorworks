@@ -11,7 +11,7 @@ import { mergeVisualScheduleRows } from "./visual-schedule";
 import { combineExtractionOutputs } from "./extraction-schema";
 import { hardwareSetIdentifier, hardwareSetKey } from "./references";
 import { inventoryHardwareRows, reconcileHardwareRows, preserveHardwareIdentity } from "./hardware-evidence";
-import { inventoryWallNotes, reconcileWallNotes, wallCaptionAliases } from "./wall-evidence";
+import { inventoryWallNotes, numberedWallDetails, reconcileWallNotes, wallCaptionAliases } from "./wall-evidence";
 import { VECTOR_VERSION } from "./vector-pdf";
 import { canonicalBuilding, referencedDoorTypes, reconcileInventoriedRows,currentTaskInventory, isOpeningRowTypeEvidence, type Opening } from "./indexing";
 import { deduplicateDoors, normalizeMark } from "./geometry";
@@ -89,10 +89,11 @@ export async function publishProgress(jobId: string, final = false, phaseKind?: 
     else if(task.input.hardwareSection)hardwareImageReads.push(scoped(taskHardware,building));
     else output.hardwareGroups.push(...scoped(taskHardware, building));
     const wallPage = task.kind === "walls" ? wallPages.find(page => page.page === task.input.pages[0]) : undefined;
-    if (wallPage) for (const caption of wallCaptionAliases(inventoryWallNotes(wallPage))) {
+    const wallDetailNumbers = wallPage ? numberedWallDetails(wallPage) : undefined;
+    if (wallPage && wallDetailNumbers) for (const caption of [...wallCaptionAliases(inventoryWallNotes(wallPage)), ...wallDetailNumbers.keys()]) {
       obsoleteWallCaptions.add(`${wallPage.page}:${building ? `${building} / ${caption}` : caption}`.toUpperCase());
     }
-    const wallCandidates=wallPage ? reconcileWallNotes(wallPage,result.walls||[]) : result.walls||[];
+    const wallCandidates=wallPage ? reconcileWallNotes(wallPage,result.walls||[],wallDetailNumbers) : result.walls||[];
     const definitionsOfWalls=wallCandidates.filter(row=>{
       if(!wallPage||wallDefinitionSupported(wallPage,row))return true;
       obsoleteWallCaptions.add(`${row.sourcePage}:${building ? `${building} / ${row.code}` : row.code}`.toUpperCase());
