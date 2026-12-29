@@ -5,6 +5,7 @@ import { findPageContent, groundedScheduleKinds, inventoryOpeningRows, reconcile
 import { displayedTextBox } from "../lib/drawing-takeoff/text-geometry";
 import { mapAnalysisToPhaseRows } from "../lib/drawing-takeoff/phase-import";
 import { scheduleSearchDescription } from "../lib/drawing-takeoff/search-description";
+import { locateScheduleTables } from "../lib/drawing-takeoff/schedule-table";
 
 const fixture = () => JSON.parse(fs.readFileSync("tests/fixtures/schedules/approved-23.json", "utf8"));
 
@@ -29,6 +30,18 @@ test("vertical text headings use displayed corners instead of a horizontal width
     {text:"MARK",x:100,y:788,width:50,height:12});
   assert.deepEqual(displayedTextBox({str:"MARK",width:50,height:12,transform:[12,0,0,12,100,200]},[2,0,0,-2,0,2000]),
     {text:"MARK",x:200,y:1576,width:100,height:24});
+});
+
+test("a centered frame group identifies its offset type column", () => {
+  const boxes = [
+    ["DOOR SCHEDULE", 250, 52], ["DOOR", 282, 85], ["FRAME", 540, 85],
+    ["MARK", 30, 100], ["WIDTH", 75, 100], ["HEIGHT", 120, 100],
+    ["TYPE", 194, 100], ["MATERIAL", 270, 100], ["FINISH", 346, 100],
+    ["TYPE", 454, 100], ["MATERIAL", 525, 100], ["FINISH", 600, 100],
+  ].map(([text, x, y]) => ({ text: String(text), x: Number(x), y: Number(y), width: 24, height: 11 }));
+  const [table] = locateScheduleTables({ boxes, width: 700, height: 500 });
+  assert.equal(table.columns.find(column => column.key === "doorType")?.box.x, 194);
+  assert.equal(table.columns.find(column => column.key === "frameType")?.box.x, 454);
 });
 
 test("rotated compound schedule columns preserve all 13 rows and printed blank cells", () => {
