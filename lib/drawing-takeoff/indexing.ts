@@ -193,7 +193,12 @@ export function confirmedPageKinds(kinds: PageKind[], evidence: string): PageKin
     if(kind==="plan")return !servicesPlan;
     if(kind==="handing")return /\b(?:door[ -]+(?:swing|handing)|handing|LHR|RHR|LH|RH)\b/i.test(evidence);
     if(kind==="door")return /\b(?:DOOR|OPENING)\b/i.test(evidence)&&/\b(?:SCHEDULE|TABLE)\b/i.test(evidence);
-    if(kind==="hardware")return /\b(?:HARDWARE|HINGE|LOCKSET|CLOSER|PANIC)\b/i.test(evidence)&&/\b(?:SCHEDULE|SETS?|GROUPS?)\b/i.test(evidence);
+    if (kind === "hardware") {
+      const dedicatedSchedule = /\bHARDWARE\s+SCHEDULE\b/i.test(evidence);
+      const componentDefinitions = /\b(?:COMPONENTS?|PRODUCTS?|ITEMS?|QUANTIT(?:Y|IES)|HINGES?|LOCKSETS?|CLOSERS?|EXIT DEVICES?|PANIC HARDWARE)\b/i.test(evidence);
+      const hardwareSets = /\bHARDWARE\b/i.test(evidence) && /\b(?:SETS?|GROUPS?)\b/i.test(evidence);
+      return dedicatedSchedule || (hardwareSets && componentDefinitions);
+    }
     if(kind==="types"&&/\bWINDOW TYPES\b/i.test(evidence)&&!/\b(?:DOOR|FRAME)\b/i.test(evidence))return false;
     return true;
   });
