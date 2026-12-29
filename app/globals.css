@@ -2548,6 +2548,20 @@ th,
 .hardware-settings-search > span { color: var(--muted); font-size: 12px; }
 .catalog-sort { display: flex; flex-direction: row; align-items: center; gap: 8px; white-space: nowrap; }
 .catalog-sort select { width: auto; }
+.hardware-settings-column input {
+  display: block;
+  width: 100%;
+  min-width: 108px;
+  margin-top: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+}
+.hardware-settings-column[aria-sort] > button { color: var(--ink); }
 .catalog-created-date { white-space: nowrap; color: var(--muted); font-size: 12px; }
 .hardware-brand-cell { min-width: 160px; }
 .hardware-brand-cell select { width: 100%; max-width: 220px; }

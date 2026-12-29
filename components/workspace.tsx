@@ -4,6 +4,9 @@ import Image from "next/image";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   Search,
   Plus,
@@ -42,7 +45,7 @@ import { DeleteTargetDialog, DeletionCleanup } from "./delete-target";
 import { cleanupDeletedFiles, pendingDeletionFiles } from "@/lib/deletion";
 import { AccessManagement } from "./access-management";
 import { canManageProduction, isWorkspaceRole, roleLabels, type WorkspaceRole } from "@/lib/access";
-import { applyCatalogField, catalogColumns, catalogFieldValue, filterCatalogs, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort } from "@/lib/catalog-settings";
+import { applyCatalogField, catalogColumns, catalogFieldValue, filterCatalogs, filterAndSortHardwareComponents, sortCatalogs, catalogCreatedDate, catalogBrandId, type CatalogField, type CatalogSort, type HardwareComponentFilters, type HardwareComponentSort } from "@/lib/catalog-settings";
 import {
   Project,
   ProjectDocument,
@@ -346,12 +349,19 @@ export default function Workspace() {
   const catalogAddLabel = cat === "Anchors" ? "Add anchor" : cat === "Mounting Methods" ? "Add mounting method" : "";
   const [catalogQuery, setCatalogQuery] = useState("");
   const [catalogSort, setCatalogSort] = useState<CatalogSort>("value");
-  const visibleCatalogs = sortCatalogs(filterCatalogs(catalogs, cat, hasCatalogDocuments(cat) ? catalogQuery : ""), catalogSort);
+  const [hardwareFilters, setHardwareFilters] = useState<HardwareComponentFilters>({});
+  const [hardwareColumnSort, setHardwareColumnSort] = useState<HardwareComponentSort>({ column: "Value", direction: "ascending" });
+  const isHardwareSettings = cat === "Hardware components";
+  const hasHardwareFilters = Object.values(hardwareFilters).some((term) => term.trim());
   const settingsColumns = catalogColumns(cat);
   const settingsBrandCategory = catalogBrandCategory(cat);
   const settingsMatchCategory = cutsheetMatchCategory(cat);
   const settingsBrands = catalogs.filter((row) => row.category === settingsBrandCategory);
   const settingsMatchOptions = catalogs.filter((row) => row.category === settingsMatchCategory).map((row) => row.value);
+  const matchingCatalogs = filterCatalogs(catalogs, cat, hasCatalogDocuments(cat) ? catalogQuery : "");
+  const visibleCatalogs = isHardwareSettings
+    ? filterAndSortHardwareComponents(matchingCatalogs, settingsBrands, hardwareFilters, hardwareColumnSort)
+    : sortCatalogs(matchingCatalogs, catalogSort);
   function updateCatalog(row: Pick<Catalog, "id"> & Partial<Catalog>) {
     setCatalogs((rows) => rows.map((existing) => existing.id === row.id ? { ...existing, ...row } : existing));
   }
@@ -2865,20 +2875,41 @@ export default function Workspace() {
                   </div>
                   <div className="hardware-settings-search">
                     {hasCatalogDocuments(cat) && <label className="search"><Search size={16} /><input type="search" aria-label={`Search ${cat.toLowerCase()} by value or description`} placeholder="Search value or description…" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></label>}
-                    <label className="catalog-sort">Sort by
+                    {!isHardwareSettings && <label className="catalog-sort">Sort by
                       <select value={catalogSort} onChange={(event) => setCatalogSort(event.target.value as CatalogSort)}>
                         <option value="value">Value: A–Z</option>
                         <option value="newest">Created: newest first</option>
                         <option value="oldest">Created: oldest first</option>
                       </select>
-                    </label>
+                    </label>}
+                    {isHardwareSettings && (hasHardwareFilters || catalogQuery.trim()) && <button type="button" className="text-button" onClick={() => {
+                      setCatalogQuery("");
+                      setHardwareFilters({});
+                    }}>Clear filters</button>}
                     <span role="status">{visibleCatalogs.length} of {catalogs.filter((row) => row.category === cat).length} records</span>
                   </div>
                   <div className="table-scroll">
                     <table>
                       <thead>
                         <tr>
-                          {settingsColumns.map((column) => <th key={column}>{column}</th>)}
+                          {settingsColumns.map((column) => {
+                            if (!isHardwareSettings || column === "Actions" || column === "Automatic match") {
+                              return <th scope="col" key={column}>{column}</th>;
+                            }
+                            const direction = hardwareColumnSort.column === column ? hardwareColumnSort.direction : undefined;
+                            const SortIcon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
+                            return <th scope="col" key={column} aria-sort={direction} className="hardware-settings-column">
+                              <button type="button" className="project-sort" aria-label={`Sort by ${column}`} onClick={() => {
+                                setHardwareColumnSort((previous) => ({ column, direction: previous.column === column && previous.direction === "ascending" ? "descending" : "ascending" }));
+                              }}>
+                                {column}<SortIcon size={14} aria-hidden="true" />
+                              </button>
+                              <input type="search" aria-label={`Filter by ${column}`} placeholder={column === "Created" ? "Date or Unknown" : `Filter ${column.toLowerCase()}`} value={hardwareFilters[column] ?? ""} onChange={(event) => {
+                                const value = event.target.value;
+                                setHardwareFilters((previous) => ({ ...previous, [column]: value }));
+                              }} />
+                            </th>;
+                          })}
                         </tr>
                       </thead>
                       <tbody>
@@ -2927,7 +2958,9 @@ export default function Workspace() {
                           };
                           return <tr key={c.id}>{settingsColumns.map((column) => cells[column])}</tr>;
                         })}
-                        {!visibleCatalogs.length && <tr><td colSpan={settingsColumns.length}>{catalogQuery && hasCatalogDocuments(cat) ? "No records match your search." : "No options yet."}</td></tr>}
+                        {!visibleCatalogs.length && <tr><td colSpan={settingsColumns.length}>{isHardwareSettings && hasHardwareFilters
+                          ? "No records match your filters."
+                          : catalogQuery && hasCatalogDocuments(cat) ? "No records match your search." : "No options yet."}</td></tr>}
                       </tbody>
                     </table>
                   </div>
