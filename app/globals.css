@@ -2886,6 +2886,7 @@ th,
   }
 }
 @container phase-content (min-width: 961px) {
+  .phase-hardware-table th[data-column="finish"] { width: 5.5%; }
   .phase-hardware-table th.schedule-row-actions { width: 76px; }
   .phase-hardware-table .phase-row-actions .row-actions { flex-wrap: nowrap; }
   .phase-hardware-table .phase-cell-value {
