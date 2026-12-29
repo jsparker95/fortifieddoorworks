@@ -2799,6 +2799,8 @@ th,
 .phase-calendar [data-activity="Delivery"] { --calendar-event-bg: #d9eaff; --calendar-event-ink: #194a7a; }
 .phase-calendar [data-activity="Installation"] { --calendar-event-bg: #d3f0df; --calendar-event-ink: #1c5035; }
 .phase-calendar [data-activity="Will Call"] { --calendar-event-bg: #ebdfff; --calendar-event-ink: #513073; }
+.phase-calendar [data-activity="Invoice Due"] { --calendar-event-bg: #f9dce9; --calendar-event-ink: #792747; }
+.phase-calendar [data-activity="Estimate Due"] { --calendar-event-bg: #c5edf1; --calendar-event-ink: #14555f; }
 .calendar-event-span { overflow: hidden; padding: 4px 0; }
 .calendar-event-span > * { overflow: hidden; padding-inline: 5px; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-event:focus-visible { z-index: 1; outline-offset: -2px; }
