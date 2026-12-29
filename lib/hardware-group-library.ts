@@ -1,4 +1,5 @@
 import { hardwareSetKey } from "./drawing-takeoff/references";
+import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId } from "./hardware-group-id";
 import type { PhaseContent, Row } from "./types";
 
 export type HardwareTemplateLine = {
@@ -44,9 +45,7 @@ const uses = [
 
 export function suggestHardwareGroups(groups: HardwareGroupTemplate[], opening?: Row) {
   if (!opening) return [];
-  const group = String(opening.group ?? "");
-  const prefix = opening.sourceBuilding ? `${opening.sourceBuilding} / ` : "";
-  const requirement = prefix && group.startsWith(prefix) ? group.slice(prefix.length) : group;
+  const requirement = hardwareGroupLabel(opening.group, hardwareGroupScopes({ openings: [opening] }));
   const evidence = ` ${words([opening.room, requirement, opening.notes, opening.scheduleNotes].join(" "))} `;
   const tags = uses.filter(terms => terms.some(term => evidence.includes(` ${term} `)));
   if (!tags.length) return [];
@@ -64,13 +63,13 @@ export function validTemplateLines(components: HardwareTemplateLine[], requireQu
 }
 
 export function addHardwareGroup(phase: PhaseContent, template: HardwareGroupTemplate, groupId: string, openingId?: string) {
-  const group = groupId.trim();
-  if (!group || !hardwareSetKey(group)) throw new Error("Enter a hardware group ID.");
+  if (!hardwareSetKey(groupId)) throw new Error("Enter a hardware group ID.");
   if (!template.active || !validTemplateLines(template.components, true)) {
     throw new Error("This group needs valid components and quantities in Settings before it can be used.");
   }
   const opening = openingId ? phase.openings.find(row => row.id === openingId && !row.deleted) : undefined;
   if (openingId && !opening) throw new Error("The selected opening is no longer available.");
+  const group = resolveHardwareGroupId(groupId, phase.hardware.map(row => String(row.group ?? "")), hardwareGroupScopes(phase), String(opening?.group ?? ""));
   const key = hardwareSetKey(group);
   const existing = phase.hardware.filter(row => hardwareSetKey(String(row.group ?? "")) === key);
   const matchesTemplate = existing.length === template.components.length && existing.every((row, index) =>
@@ -90,7 +89,7 @@ export function addHardwareGroup(phase: PhaseContent, template: HardwareGroupTem
   };
 }
 
-export function groupHardwareRows(rows: Row[], sort: { key: string; direction: "asc" | "desc" }) {
+export function groupHardwareRows(rows: Row[], sort: { key: string; direction: "asc" | "desc" }, scopes = hardwareGroupScopes({ hardware: rows })) {
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
     const key = String(row.group ?? "").trim().toLowerCase();
@@ -101,7 +100,8 @@ export function groupHardwareRows(rows: Row[], sort: { key: string; direction: "
   const compare = (a: Row[string], b: Row[string]) =>
     String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" });
   const direction = sort.direction === "asc" ? 1 : -1;
-  return [...groups.entries()].sort(([a], [b]) => compare(a, b) * (sort.key === "group" ? direction : 1))
+  return [...groups.entries()].sort(([a], [b]) =>
+    (compare(hardwareGroupLabel(a, scopes), hardwareGroupLabel(b, scopes)) || compare(a, b)) * (sort.key === "group" ? direction : 1))
     .flatMap(([groupKey, rows], index) => {
       if (sort.key !== "group") rows.sort((a, b) => compare(a[sort.key], b[sort.key]) * direction);
       return rows.map((row, rowIndex) => ({ row, groupKey, band: index % 2, startsGroup: rowIndex === 0 }));

@@ -4,6 +4,7 @@ export type Field = {
   label: string;
   type?: "number" | "checkbox" | "date" | "textarea";
   options?: string[];
+  groupScopes?: readonly string[];
   choices?: { value: string; label: string }[];
   dependsOn?: { key: string; choices: Record<string, { value: string; label: string }[]> };
   required?: boolean;
