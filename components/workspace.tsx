@@ -66,6 +66,7 @@ import {
   replacePhaseRow,
 } from "@/lib/phases";
 import { mergePhaseCandidateRows, phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
+import { applyHardwareGroupAliases, withUniqueHardwareGroups } from "@/lib/project-hardware-groups";
 import { duplicateProject } from "@/lib/duplicate-project";
 import { derive, hardwareReviewRows, phaseReviewCounts, phaseScheduleRows, same, str } from "@/lib/production";
 import { Field, fields } from "@/lib/fields";
@@ -627,7 +628,7 @@ export default function Workspace() {
     setNotice("");
   }
   function updateData(data: ProjectData) {
-    if (active) update({ ...active, data: persistActivePhase(data) });
+    if (active) update({ ...active, data: persistActivePhase(data, active.name, active.building) });
   }
   async function refreshExtractedProject(projectId: string, phaseId?: string) {
     const before = activeRef.current;
@@ -647,11 +648,17 @@ export default function Workspace() {
     if (!phase) throw new Error("The selected phase is no longer available.");
     const updated = addHardwareGroup(phase.data, template, groupId, openingId);
     if (updated === phase.data) return;
-    const next = { ...project, data: {
+    const assignedGroup = updated.openings.find(row => row.id === openingId)?.group
+      ?? updated.hardware[phase.data.hardware.length]?.group;
+    if (assignedGroup && data.phases?.some(item => item.id !== phaseId &&
+      [...item.data.hardware, ...item.data.openings].some(row => same(row.group, assignedGroup)))) {
+      throw new Error(`Hardware group ID ${assignedGroup} is already used in another phase. Enter a different ID.`);
+    }
+    const next = { ...project, data: withUniqueHardwareGroups({
       ...data,
       ...(data.activePhaseId === phaseId ? updated : {}),
       phases: data.phases?.map(item => item.id === phaseId ? { ...item, data: updated } : item),
-    } };
+    }, { projectName: project.name, projectBuilding: project.building, editedPhaseId: phaseId }) };
     update(next);
     if (!await saveProject(next)) throw new Error("The group could not be saved. Resolve the project’s save error and retry.");
   }
@@ -1046,7 +1053,7 @@ export default function Workspace() {
     try {
       const draft = {
         ...projectToSave,
-        data: persistActivePhase(projectToSave.data),
+        data: persistActivePhase(projectToSave.data, projectToSave.name, projectToSave.building),
       };
       let saved: Project;
       if (demo)
@@ -1154,7 +1161,7 @@ export default function Workspace() {
       setError("Choose both an alternate brand and component before using alternate hardware.");
       return;
     }
-    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow)) };
+    const next = { ...active, data: persistActivePhase(replacePhaseRow(active.data, kind, original, nextRow), active.name, active.building) };
     setError("");
     update(next);
     await saveProject(next);
@@ -2921,12 +2928,14 @@ export default function Workspace() {
                     const targetPhase = (data.phases || []).find((phase) => phase.id === phaseId);
                     if (!targetPhase) throw new Error("The selected phase could not be found.");
                     if (onlyIfEmpty && phaseHasTakeoffData(targetPhase.data)) return false;
+                    const assigned = applyHardwareGroupAliases(targetPhase.data, rows);
                     const phases = (data.phases || []).map((phase) => phase.id === phaseId ? {
-                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(rows).map(([kind, additions]) =>
+                      ...phase, data: { ...phase.data, ...Object.fromEntries(Object.entries(assigned).map(([kind, additions]) =>
                         [kind, mergePhaseCandidateRows(phase.data[kind as Kind] || [], additions || [])])) },
                     } : phase);
                     const current = phases.find((phase) => phase.id === data.activePhaseId);
-                    const next = { ...active, data: { ...data, ...(current?.data || {}), phases } };
+                    const next = { ...active, data: withUniqueHardwareGroups({ ...data, ...(current?.data || {}), phases },
+                      { projectName: active.name, projectBuilding: active.building, editedPhaseId: phaseId }) };
                     update(next);
                     if (!await saveProject(next)) throw new Error("Draft entries are in this page, but the project could not be saved. Resolve the save error before leaving.");
                     return true;
