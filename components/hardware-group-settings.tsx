@@ -22,13 +22,14 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [component, setComponent] = useState("");
-  const [expanded, setExpanded] = useState("");
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [draft, setDraft] = useState<HardwareGroupTemplate>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
   const canEdit = writable && !demo;
   const componentListId = useId();
+  const groupListId = useId();
   const editorTitleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const editing = Boolean(draft);
@@ -52,7 +53,29 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
       .map(row => [catalogKey(row.value), { row, brand: brandNames.get(row.brand_id ?? "") }]));
   }, [catalogs]);
   const visible = filterHardwareTemplates(groups, { query, category, component });
+  const allVisibleExpanded = visible.length > 0 && visible.every(group => expanded.has(group.id));
   const filtered = Boolean(query.trim() || category || component.trim());
+
+  function toggleGroup(id: string) {
+    setExpanded(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleVisibleGroups() {
+    setExpanded(previous => {
+      const next = new Set(previous);
+      const collapse = visible.every(group => previous.has(group.id));
+      for (const group of visible) {
+        if (collapse) next.delete(group.id);
+        else next.add(group.id);
+      }
+      return next;
+    });
+  }
 
   function openEditor(group: HardwareGroupTemplate) {
     setMessage("");
@@ -85,7 +108,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
       const saved = result.data as HardwareGroupTemplate;
       setGroups(rows => [...rows.filter(row => row.id !== saved.id), saved].sort((a, b) =>
         `${a.family} ${a.name} ${a.finish}`.localeCompare(`${b.family} ${b.name} ${b.finish}`)));
-      setExpanded(saved.id);
+      setExpanded(previous => new Set([...previous, saved.id]));
       closeEditor();
       setMessage("Hardware group saved.");
     } catch (e) {
@@ -116,19 +139,26 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
         </div>
         <div className={styles.listSummary}>
           <span role="status">{filtered ? `${visible.length} of ${groups.length} groups` : `${groups.length} ${groups.length === 1 ? "group" : "groups"}`}</span>
-          {filtered && <button type="button" className="text-button" onClick={() => {
-            setQuery("");
-            setCategory("");
-            setComponent("");
-          }}>Clear filters</button>}
+          <div className={styles.listSummaryActions}>
+            {filtered && <button type="button" className="text-button" onClick={() => {
+              setQuery("");
+              setCategory("");
+              setComponent("");
+            }}>Clear filters</button>}
+            {visible.length > 0 && <button type="button" className="text-button" aria-controls={groupListId} onClick={toggleVisibleGroups}>
+              {allVisibleExpanded ? "Collapse all" : "Expand all"}
+            </button>}
+          </div>
         </div>
         <div className={`table-scroll ${styles.groupList}`} role="region" tabIndex={0} aria-label="Hardware group library">
-          <table className={styles.groupTable} aria-label="Hardware groups">
+          <table id={groupListId} className={styles.groupTable} aria-label="Hardware groups">
             <thead><tr><th scope="col">Group</th><th scope="col">Category</th>
-              <th scope="col" className={styles.groupCount}>Components</th></tr></thead>
+              <th scope="col" className={styles.groupCount}>Components</th>
+              {canEdit && <th scope="col" className={styles.editColumn}><span className="sr-only">Edit group</span></th>}
+            </tr></thead>
             <tbody>{visible.map(group => {
               const { name, category } = hardwareTemplateHeading(group);
-              const open = expanded === group.id;
+              const open = expanded.has(group.id);
               const Chevron = open ? ChevronDown : ChevronRight;
               const detailId = `${componentListId}-${group.id}`;
               const context = [group.family === category ? "" : group.family, group.finish, group.active ? "" : "Inactive"]
@@ -137,23 +167,20 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
                 <tr className={open ? styles.openGroup : undefined}>
                   <td>
                     <button type="button" className={styles.groupToggle} aria-expanded={open}
-                      aria-controls={open ? detailId : undefined} onClick={() => setExpanded(open ? "" : group.id)}>
+                      aria-controls={open ? detailId : undefined} onClick={() => toggleGroup(group.id)}>
                       <Chevron size={15} aria-hidden="true" />
                       <span>{name}{context && <small>{context}</small>}</span>
                     </button>
                   </td>
                   <td><span className={styles.groupCategory}>{category}</span></td>
                   <td className={styles.groupCount}>{group.components.length}</td>
+                  {canEdit && <td className={styles.editColumn}>
+                    <button type="button" className="icon-button" aria-label={`Edit group ${[name, context].filter(Boolean).join(", ")}`}
+                      title="Edit group" onClick={() => openEditor(group)}><Pencil size={15} aria-hidden="true" /></button>
+                  </td>}
                 </tr>
-                {open && <tr className={styles.groupDetail}><td colSpan={3}>
+                {open && <tr className={styles.groupDetail}><td colSpan={canEdit ? 4 : 3}>
                   <div id={detailId} className={styles.detailPanel}>
-                    <div className={styles.detailActions}>
-                      <h3>Components</h3>
-                      {group.source_url && <a className="inline-link" href={group.source_url} target="_blank" rel="noreferrer">Original workbook rows</a>}
-                      {canEdit && <button type="button" className="button secondary" onClick={() => openEditor(group)}>
-                        <Pencil size={14} /> Edit group
-                      </button>}
-                    </div>
                     <div className={`table-scroll ${styles.componentTable}`} role="region" tabIndex={0} aria-label="Group component details">
                       <table aria-label={`Components for ${name}`}>
                         <thead><tr><th scope="col">Component</th><th scope="col">Brand</th><th scope="col" className={styles.groupCount}>Qty</th>
@@ -179,7 +206,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
                 </td></tr>}
               </Fragment>;
             })}
-            {!visible.length && <tr><td colSpan={3}>{filtered ? "No hardware groups match these filters." : "No hardware groups to display."}</td></tr>}
+            {!visible.length && <tr><td colSpan={canEdit ? 4 : 3}>{filtered ? "No hardware groups match these filters." : "No hardware groups to display."}</td></tr>}
             </tbody>
           </table>
         </div>

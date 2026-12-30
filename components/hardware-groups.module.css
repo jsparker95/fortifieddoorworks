@@ -60,7 +60,7 @@
 .pickerResults th { position: sticky; top: 0; z-index: 1; }
 .quantity { width: 5.5rem; padding: 5px 8px; }
 
-.listSummary, .detailActions {
+.listSummary, .listSummaryActions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -72,12 +72,21 @@
   color: var(--muted);
   font-size: 12px;
 }
+.listSummaryActions { margin-inline-start: auto; }
+.listSummaryActions button { padding-block: 2px; line-height: 1.35; }
 .groupList { border: 1px solid var(--line); border-radius: 8px; }
 .groupTable { table-layout: fixed; min-width: 340px; }
 .groupTable > thead > tr > th:first-child { width: 52%; }
-.groupTable > thead > tr > th:last-child { width: 100px; }
+.groupTable > thead > tr > th.groupCount { width: 100px; }
 .groupTable > thead > tr > th, .groupTable > tbody > tr > td { padding: 8px 12px; }
 .groupTable > thead > tr > th { border-top: 0; }
+.groupTable > thead > tr > th.editColumn,
+.groupTable > tbody > tr > td.editColumn {
+  width: 42px;
+  min-width: 0;
+  padding: 2px 6px 2px 0;
+  text-align: right;
+}
 .groupTable > tbody > tr:last-child > td { border-bottom: 0; }
 .groupToggle {
   display: flex;
@@ -109,8 +118,6 @@
 .openGroup > td, .componentMatch > td { background: var(--soft); }
 .groupDetail > td { background: var(--bg); }
 .detailPanel { min-width: 0; }
-.detailActions { margin-bottom: 8px; }
-.detailActions h3 { margin: 0 auto 0 0; font-size: 13px; }
 .detailPanel .componentTable { background: var(--surface); }
 .detailPanel .componentTable :is(th, td) { padding: 7px 10px; }
 .detailPanel .componentTable td:first-child { min-width: 155px; }
