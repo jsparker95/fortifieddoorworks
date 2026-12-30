@@ -29,6 +29,8 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [description, setDescription] = useState(document.description || "");
   const [url, setUrl] = useState("");
+  // Native PDF viewers read the page fragment when a new embed loads.
+  const [previewPage, setPreviewPage] = useState({ page: 1, request: 0 });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -37,6 +39,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
   useEffect(() => { setDescription(document.description || ""); }, [document.description]);
   const extension = document.storage_path.split(".").pop()?.toLowerCase();
   const previewable = ["pdf", "png", "jpg", "jpeg", "txt"].includes(extension || "");
+  const previewUrl = extension === "pdf" && previewPage.request ? `${url}#page=${previewPage.page}` : url;
 
   useEffect(() => {
     const element = dialog.current;
@@ -102,6 +105,12 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
     } finally { setSaving(false); }
   }
 
+  function showPdfPage(page: number) {
+    if (!Number.isSafeInteger(page) || page < 1) return;
+    setPreviewPage((previous) => ({ page, request: previous.request + 1 }));
+    dialog.current?.querySelector(".project-file-preview")?.scrollIntoView({ block: "nearest" });
+  }
+
   const isPdf = extension === "pdf";
   const hasChanges = name.trim() !== document.file_name || description.trim() !== (document.description || "") ||
     folder !== (document.folder || "") || revision.trim() !== (document.revision_label || "");
@@ -117,7 +126,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
     <div className="project-file-view">
       <div className="project-file-preview">
         {!url ? <p>{error ? "Preview could not be loaded. Close and reopen this file to try again." : "Loading file preview…"}</p> : previewable ?
-          <iframe title={`Preview of ${document.file_name}`} src={url} /> :
+          <iframe key={previewPage.request} title={`Preview of ${document.file_name}`} src={previewUrl} /> :
           <p>A preview is unavailable for this format. Open it in a new tab to view or download it.</p>}
       </div>
       <aside className="project-file-sidebar" aria-label="File settings and extraction">
@@ -162,7 +171,7 @@ export function ProjectFileDialog({ document, phases, activePhaseId, onClose, on
             </select>
           </label>
           {phase ? <DocumentManager key={`${document.id}:${phase.id}`} projectId={document.project_id} phaseId={phase.id} phaseName={phase.name}
-            document={document} phaseRows={phase.data} onProgressSaved={onProgressSaved} onAddHardwareGroup={(...args) => onAddHardwareGroup(phase.id, ...args)} onApply={(rows, onlyIfEmpty) => onApply(phase.id, rows, onlyIfEmpty)}
+            document={document} phaseRows={phase.data} onOpenPage={showPdfPage} onProgressSaved={onProgressSaved} onAddHardwareGroup={(...args) => onAddHardwareGroup(phase.id, ...args)} onApply={(rows, onlyIfEmpty) => onApply(phase.id, rows, onlyIfEmpty)}
             onAnalyzed={(analysis, nextDescription, status) => onUpdated({ ...latestDocument.current, analysis, description: nextDescription, status, page_count: Number(analysis.indexedPageCount) || document.page_count })} /> :
             <p>Create a project phase before extracting openings.</p>}
         </div>}

@@ -99,7 +99,8 @@ export async function extractTask(taskId: string) {
     } else if (kind === "types") {
       prompt = `Extract door TYPE definitions from labeled elevations/diagrams or a dedicated type table. Opening MARK numbers in a door schedule identify individual openings, not type codes. Do not emit one type per opening row. Read the TYPE column and the elevation labels. Include material, dimensions and glazing/louver details only when printed; distinguish frame outside dimensions from door leaf dimensions.\n${prompt}`;
     } else if (kind === "walls") {
-      prompt = `Extract each wall type/assembly, its code, layers and explicit finished thickness.\n${prompt}`;
+      system += " Set each wall code to the wall type name or number exactly as printed at the assembly. Exclude project, building, tenant, and phase names from code.";
+      prompt = `Extract each wall assembly, its code, layers and explicit finished thickness.\n${prompt}`;
     } else if (kind === "plan") {
       system += " Identify door symbols and their attached identifiers for counts only. Never determine hinge side, reference side, swing direction or handing: return hingeSide=unknown, swingDirection=unclear and handing=empty. Return coordinateSystem=0-1000; bounding boxes must refer to the first overview image. Do not confuse room numbers, wall tags, gates or equipment with tagged building doors.";
       prompt = `${targetMarks.length ? `Locate only visible door symbols tagged ${targetMarks.join(', ')}.` : 'Locate visible building door symbols and their identifiers.'} sourcePage=1. Do not extract handing. The first image is the overview; later images are details. Use the overview coordinate system for all boxes.`;

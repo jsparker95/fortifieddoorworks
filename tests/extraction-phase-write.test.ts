@@ -43,3 +43,14 @@ test("replace keeps schedule edits made while extraction runs", () => {
   assert.deepEqual(applied.skipped, ["walls"]);
   assert.equal(applied.data.walls[0].name, "Edited");
 });
+
+test("add recognizes old scoped wall labels and keeps identical codes from separate buildings", () => {
+  const phase = emptyPhaseContent();
+  phase.walls = [{ id: "legacy", name: "East / 2a", sourceBuilding: "East" }];
+  const additions = { walls: [
+    { id: "same-wall", name: "2a", sourceBuilding: "East" },
+    { id: "other-building-wall", name: "2a", sourceBuilding: "West" },
+  ] };
+  const applied = applyPhaseWrite(phase, additions, planPhaseWrite("add", phase), "run");
+  assert.deepEqual(applied.data.walls.map(row => row.id), ["legacy", "other-building-wall"]);
+});

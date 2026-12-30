@@ -1,6 +1,7 @@
+import { wallTypeForOpening } from "./wall-types";
 import { PDFDocument } from "pdf-lib";
 import { derive, same, str } from "./production";
-import type { Catalog, ProjectData, Row } from "./types";
+import type { Catalog, ProjectData } from "./types";
 
 const componentKey = (value: unknown) => str(value).trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -49,7 +50,7 @@ export function submittalDocuments(data: ProjectData, catalogs: Catalog[]): Cata
   }
   const { doors, frames } = derive(data);
   const types = new Map(data.doorTypes.filter((type) => !type.deleted && type.reviewState !== "ai-draft").map((type) => [componentKey(type.name), type]));
-  const walls = new Map(data.walls.filter((wall) => !wall.deleted && wall.reviewState !== "ai-draft").map((wall) => [componentKey(wall.name), wall]));
+  const walls = data.walls.filter((wall) => !wall.deleted && wall.reviewState !== "ai-draft").reverse();
   const usedDoors = new Set<string>();
   for (const door of doors) {
     if (same(door.doorType, "NA")) continue;
@@ -62,7 +63,7 @@ export function submittalDocuments(data: ProjectData, catalogs: Catalog[]): Cata
   }
   for (const frame of frames) {
     if (same(frame.wall, "NA")) continue;
-    const wall: Row | undefined = walls.get(componentKey(frame.wall));
+    const wall = wallTypeForOpening(walls, frame);
     product("Frame cutsheets", frame.brand || wall?.brand, frame.frameType, frame.frameCutsheet, `opening ${str(frame.name)}`);
   }
   documents.push(...submittalHardwareDocuments(data, catalogs));
