@@ -1,3 +1,4 @@
+import { wallTypeLabel } from "../wall-types";
 import { openingLocationKey, readFrameWallAssociations } from "./frame-wall-associations";
 import { readTradeCatalog, resolveHardwareCatalog } from "./workspace-catalog";
 import {keepExtractionNote} from './extraction-notes';
@@ -56,6 +57,8 @@ export async function publishProgress(jobId: string, final = false) {
   const visualScheduleRows: ScopedOpening[] = [];
   const groundedHardwareSets = new Set<string>();
   const obsoleteWallCaptions = new Set<string>();
+  const wallCaptionKey = (page: unknown, label: string, building: unknown) =>
+    `${page}:${building ? `${building} / ` : ""}${wallTypeLabel(label, building)}`.toUpperCase();
   const obsoleteDefinitionKeys = new Set<string>();
   const definitionKey = (kind:'doorTypes'|'walls',row:{code:string;sourcePage:number},building:string) => phaseCandidateKey(document.id,kind,
     {...row,code:row.code&&building&&!row.code.startsWith(`${building} / `)?`${building} / ${row.code}`:row.code},0);
@@ -93,16 +96,16 @@ export async function publishProgress(jobId: string, final = false) {
     else output.hardwareGroups.push(...scoped(taskHardware, building));
     const wallPage = task.kind === "walls" ? wallPages.find(page => page.page === task.input.pages[0]) : undefined;
     if (wallPage) for (const caption of wallCaptionAliases(inventoryWallNotes(wallPage))) {
-      obsoleteWallCaptions.add(`${wallPage.page}:${building ? `${building} / ${caption}` : caption}`.toUpperCase());
+      obsoleteWallCaptions.add(wallCaptionKey(wallPage.page, caption, building));
     }
     const wallCandidates=wallPage ? reconcileWallNotes(wallPage,result.walls||[]) : result.walls||[];
     const definitionsOfWalls=wallCandidates.filter(row=>{
       if(!wallPage||wallDefinitionSupported(wallPage,row))return true;
-      obsoleteWallCaptions.add(`${row.sourcePage}:${building ? `${building} / ${row.code}` : row.code}`.toUpperCase());
+      obsoleteWallCaptions.add(wallCaptionKey(row.sourcePage, row.code, building));
       obsoleteDefinitionKeys.add(definitionKey('walls',row,building));
       return false;
     });
-    output.walls.push(...scoped(definitionsOfWalls,building));
+    output.walls.push(...scoped(definitionsOfWalls.map(row => ({ ...row, code: wallTypeLabel(row.code, building) })), building));
     const replacedNative=task.kind==='plan'&&typeof task.result.vectorVersion==='number'&&task.result.vectorVersion!==VECTOR_VERSION&&task.input.pages.length>0&&task.input.pages.every(page=>currentNativePages.has(page));
     if(!replacedNative)output.uncertainties.push(...(result.uncertainties || []).filter(keepExtractionNote));
     const taskObservations=task.kind==="plan"&&task.result.vectorVersion!==VECTOR_VERSION
@@ -214,8 +217,7 @@ export async function publishProgress(jobId: string, final = false) {
     uncertainties: [...new Set(uncertainties)], suppressedDuplicateDoorSymbols: detected.suppressed.length,
     serverImported: !plan && job.import_enabled, extractionProgress: { completed, failed, pending, total: tasks.length },
   };
-  // Resolve references within a building, so identical type/set codes in separate
-  // buildings cannot silently point at one another.
+  // Keep wall labels printed as-is. Door type and hardware references retain their scoped labels.
   const scopedReference = (building: string, value: string) => building && value && !value.startsWith(`${building} / `) ? `${building} / ${value}` : value;
   const rawReference = (building: string, value: string) => building && value.startsWith(`${building} / `) ? value.slice(building.length + 3) : value;
   const hardwareReference = (building: string, value: string) => {
@@ -231,8 +233,7 @@ export async function publishProgress(jobId: string, final = false) {
   const phaseAnalysis = { ...analysis,
     openings: output.openings.map(row => { const building = (row as ScopedOpening).sourceBuilding || ""; return { ...row,
       frameBrand: validFrameBrands.has(row.frameBrand || "") ? row.frameBrand : "",
-      wallType: scopedReference(building, row.wallType), doorType: scopedReference(building, row.doorType), hardwareGroup: hardwareReference(building, row.hardwareGroup) }; }),
-    walls: output.walls.map(row => ({ ...row, code: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", row.code) })),
+      wallType: wallTypeLabel(row.wallType || "", building), doorType: scopedReference(building, row.doorType), hardwareGroup: hardwareReference(building, row.hardwareGroup) }; }),
     doorTypes: output.doorTypes.map(row => ({ ...row, code: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", row.code) })),
     hardwareGroups: hardwareCatalogRows.map(row => ({ ...row, group: scopedReference((row as typeof row & { sourceBuilding?: string }).sourceBuilding || "", hardwareSetIdentifier(row.group)) })),
   };
@@ -294,7 +295,7 @@ export async function publishProgress(jobId: string, final = false) {
           || (kind === "hardware" && obsoletePages.has(`hardware:${row.sourcePage}`))
           || (kind === "doorTypes" && row.sourcePlaceholder === true && !names.has(row.name))
           || ((kind === "doorTypes" || kind === "walls") && !row.sourceCatalogDefinition && row.sourcePlaceholder !== true && obsoleteDefinitionKeys.has(String(row.sourceCandidateKey)))
-          || (kind === "walls" && obsoleteWallCaptions.has(`${row.sourcePage}:${row.name}`.toUpperCase()))
+          || (kind === "walls" && obsoleteWallCaptions.has(wallCaptionKey(row.sourcePage, String(row.name ?? ""), row.sourceBuilding)))
         )));
         const incomingKeys = new Set((incoming || []).map(row => row.sourceCandidateKey));
         updated.data[kind as Kind] = mergePhaseCandidateRows(existing, incoming || []).filter(row => !(kind === "hardware"

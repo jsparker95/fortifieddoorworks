@@ -10,6 +10,7 @@ import { phaseHasTakeoffData } from "@/lib/drawing-takeoff/phase-import";
 import type { ExtractionWriteMode } from "@/lib/drawing-takeoff/start-request";
 import { canSuggestHardwareGroups } from "@/lib/hardware-group-library";
 import { hardwareGroupLabel, hardwareGroupScopes } from "@/lib/hardware-group-id";
+import { wallTypeLabel } from "@/lib/wall-types";
 import { HardwareGroupPicker, type AddHardwareGroup } from "./hardware-group-picker";
 import styles from './document-manager.module.css';
 
@@ -269,12 +270,14 @@ export function DocumentManager({ projectId, phaseId, phaseName, document, phase
         {filteredCandidates.slice(0, visibleCount).map(({ category, row, id,reviewed }) => {
           const groupScopes = hardwareGroupScopes(undefined, String(row.sourceBuilding ?? ""), phaseName);
           const groupLabel = (value: unknown) => hardwareGroupLabel(value, groupScopes);
+          const wallLabel = (value: unknown) => wallTypeLabel(String(value ?? ""), row.sourceBuilding);
+          const code = category.kind === "walls" ? wallLabel(row.code) : row.code;
           return <div className="candidate-row extraction-candidate" key={id}>
           <label><input type="checkbox" checked={selected.has(id)} disabled={busy||reviewSaving||reviewed} onChange={() => toggle(id)}/><span>
-            <strong>{String(row.component || row.mark || row.code || groupLabel(row.group) || row.name || "Candidate")}</strong>
+            <strong>{String(row.component || row.mark || code || groupLabel(row.group) || row.name || "Candidate")}</strong>
             <small>{category.label} · PDF p. {String(row.sourcePage || "?")}{row.sourceBuilding ? ` · ${row.sourceBuilding}` : ""} · {reviewSaving&&selected.has(id)?'Saving…':reviewed?'Reviewed':isDrawingReviewLabel(row)?'Not saved · needs review':row.sourcePlaceholder ? "Schedule reference · details incomplete" : "AI draft"}</small>
             {!!row.associationEvidence&&<small>{String(row.associationEvidence)}</small>}
-            <small>{Object.entries(row).filter(([key, value]) => detailLabels[key] && key !== "component" && value !== "" && value !== null && value !== undefined && !Array.isArray(value)).slice(0, 7).map(([key, value]) => `${detailLabels[key]}: ${key === "group" || key === "hardwareGroup" ? groupLabel(value) : String(value)}`).join(" · ")}</small>
+            <small>{Object.entries(row).filter(([key, value]) => detailLabels[key] && key !== "component" && value !== "" && value !== null && value !== undefined && !Array.isArray(value)).slice(0, 7).map(([key, value]) => `${detailLabels[key]}: ${key === "group" || key === "hardwareGroup" ? groupLabel(value) : key === "wallType" ? wallLabel(value) : String(value)}`).join(" · ")}</small>
 
           </span></label>
           {(row.sourcePrintedTag===true||row.sourceUnidentifiedDoorway===true)&&<div className={styles.association}><label htmlFor={`opening-name-${encodeURIComponent(id)}`}>Opening name / number</label><input id={`opening-name-${encodeURIComponent(id)}`} value={openingNames[associationKey(row)]||(reviewed?String(row.mark||''):'')} disabled={busy||reviewSaving||reviewed} placeholder="Enter the opening identifier after checking the source" onChange={event=>setOpeningNames(previous=>({...previous,[associationKey(row)]:event.target.value}))}/><small>{row.sourceUnidentifiedDoorway===true?'Visible swing symbol without an attached identifier. Confirm its identity, scope, and whether another view already represents it.':`Printed schedule code: ${String(row.sourcePrintedCode)}. A printed style code does not establish an instance number.`} Handing stays blank.</small>{(row.sourceOverlapReviewRequired||row.sourcePossibleDuplicates&&row.sourcePossibleDuplicates!=='[]')?<label className={styles.decisionLabel}>Repeated-view decision<select value={drawingDecisions[associationKey(row)]||(reviewed?String(row.sourceDuplicateDecision||''):'')} disabled={busy||reviewSaving||reviewed} onChange={event=>setDrawingDecisions(previous=>({...previous,[associationKey(row)]:event.target.value}))}><option value="">Compare the source views first</option><option value="primary-view">Use this view for one opening</option><option value="confirmed-separate-opening">I confirmed a separate physical opening</option></select><small>When views repeat an opening, select only one. All source evidence is retained.</small></label>:null}</div>}

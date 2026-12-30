@@ -1,4 +1,5 @@
 import type { Kind, Row } from "@/lib/types";
+import { wallTypeLabel } from "../wall-types";
 import { hardwareSetKey } from "./references";
 import { sameHardwareSourceLine } from "./hardware-evidence";
 
@@ -28,7 +29,11 @@ function candidateName(kind: Kind, row: Candidate) {
 
 export function phaseCandidateKey(documentId: string, kind: Kind, row: Candidate, index: number) {
   if(kind==='openings'&&(row.sourcePrintedTag===true||row.sourceUnidentifiedDoorway===true)&&typeof row.sourceLocationKey==='string')return `${documentId}:openings:${row.sourceLocationKey}`;
-  const name = stablePart(candidateName(kind, row)) + (kind === "hardware" && row.sourceHardwareLine !== undefined ? `:line-${stringValue(row.sourceHardwareLine)}` : "");
+  const label = candidateName(kind, row);
+  const building = stringValue(row.sourceBuilding);
+  // Preserve the old scoped key while storing the printed wall label.
+  const identity = kind === "walls" && building && (row.code || row.name) ? `${building} / ${wallTypeLabel(label, building)}` : label;
+  const name = stablePart(identity) + (kind === "hardware" && row.sourceHardwareLine !== undefined ? `:line-${stringValue(row.sourceHardwareLine)}` : "");
   // The same opening mark or hardware component can appear on separate sheets.
   // Keep those source rows independent while making re-analysis idempotent.
   return `${documentId}:${kind}:${name || `page-${sourcePage(row)}-${index}`}:p${sourcePage(row)}`;
@@ -65,7 +70,7 @@ export function mapPhaseCandidate(
     doorType: stringValue(row.doorType), brand: stringValue(row.frameBrand),
     ...(row.handingVerified === true && row.handing ? { handing: stringValue(row.handing), handingEvidence: stringValue(row.handingEvidence) } : {}),
     sourceWallPage: Number(row.wallSourcePage) || undefined,
-    frameType: stringValue(row.frameType), wall: stringValue(row.wallType),
+    frameType: stringValue(row.frameType), wall: wallTypeLabel(stringValue(row.wallType), row.sourceBuilding),
     group: stringValue(row.hardwareGroup), sourceHardwareGroup: stringValue(row.hardwareGroup),
     fire: stringValue(row.fireRating), fireRating: stringValue(row.fireRating),
     doorMaterial: stringValue(row.doorMaterial), doorFinish: stringValue(row.doorFinish),
@@ -77,7 +82,7 @@ export function mapPhaseCandidate(
     scheduleNotes: stringValue(row.scheduleNotes), leafCount: stringValue(row.leafCount), leafWidth: stringValue(row.leafWidth),
   };
   if (kind === "walls") return {
-    ...stamp, name: stringValue(row.code) || `Unmarked · p. ${sourcePage(row)}`,
+    ...stamp, name: wallTypeLabel(stringValue(row.code), row.sourceBuilding) || `Unmarked · p. ${sourcePage(row)}`,
     description: stringValue(row.description), size: '', finishedThickness: stringValue(row.finishedThickness),
     frameDepthReviewRequired: true,
     layers: Array.isArray(row.layers) ? row.layers.map(String).join(" / ") : "",

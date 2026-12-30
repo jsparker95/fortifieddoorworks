@@ -75,3 +75,20 @@ test('a real type definition replaces its schedule reference without duplicating
  const reviewed={...placeholder,reviewState:'human-reviewed',material:'WOOD'};
  assert.equal(mergePhaseCandidateRows([reviewed],[definition])[0].material,'WOOD');
 });
+
+test("publishes only the printed wall label and preserves legacy candidate identity", () => {
+  const sourceBuilding = "THE LEARNING EXPERIENCE";
+  const source = { sourcePage: 45, sourceBuilding };
+  const rows = mapAnalysisToPhaseRows("doc", {
+    walls: [{ ...source, code: "2a" }, { ...source, code: "Rated Shaft Wall" }, { ...source, code: "A / B" }],
+    openings: [{ ...source, mark: "101", wallType: "THE LEARNING EXPERIENCE / 2a" }],
+  });
+  const walls = rows.walls!;
+  assert.deepEqual(walls.map(row => row.name), ["2a", "Rated Shaft Wall", "A / B"]);
+  assert.equal(walls[0].sourceBuilding, sourceBuilding);
+  assert.equal(walls[0].sourceCandidateKey, "doc:walls:the learning experience / 2a:p45");
+  assert.equal(rows.openings?.[0].wall, "2a");
+  const oldDraft = { ...walls[0], id: "saved", name: "THE LEARNING EXPERIENCE / 2a" };
+  const merged = mergePhaseCandidateRows([oldDraft], [walls[0]]);
+  assert.deepEqual(merged.map(({ id, name }) => ({ id, name })), [{ id: "saved", name: "2a" }]);
+});

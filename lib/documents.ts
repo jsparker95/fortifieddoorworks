@@ -1,3 +1,4 @@
+import { wallTypeForOpening } from "./wall-types";
 import { PDFDocument, StandardFonts, rgb, PDFFont, degrees } from "pdf-lib";
 import { canIssueCloseoutLetter, emptyCloseoutLetter, incompleteRoughOpenings, roughOpeningInches, roughOpeningRows } from "./contractor-documents";
 import { derive, str } from "./production";
@@ -552,13 +553,13 @@ export async function makeDocument(
       const drawings = phase.data.elevations || [];
       if (!drawings.length) throw new Error("Add at least one sidelight or borrowed-light elevation first.");
       const openingById = new Map(project.data.openings.map((opening) => [opening.id, opening]));
-      const wallByName = new Map(project.data.walls.map((wall) => [str(wall.name).toLowerCase(), wall]));
+      const walls = [...project.data.walls].reverse();
       for (const [index, drawing] of drawings.entries()) {
         if (index) addPage();
         const opening = openingById.get(drawing.openingId);
         if (!opening) continue;
         write(`${opening.name} | ${drawing.kind}`, 17, true);
-        write(`Overall: ${drawing.widthIn} x ${drawing.heightIn} in | Wall: ${str(opening.wall) || "-"} | Jamb: ${str(wallByName.get(str(opening.wall).toLowerCase())?.size) || "-"}`);
+        write(`Overall: ${drawing.widthIn} x ${drawing.heightIn} in | Wall: ${str(opening.wall) || "-"} | Jamb: ${str(wallTypeForOpening(walls, opening)?.size) || "-"}`);
         write(`Welds: ${drawing.weldCount} | Glass stop: ${drawing.glassStopFeet} linear ft | Chair rail: ${drawing.chairRailIn} in`);
         if (drawing.notes) write(`Production notes: ${drawing.notes}`);
         const scale = Math.min(430 / Math.max(1, drawing.widthIn), 270 / Math.max(1, drawing.heightIn));
