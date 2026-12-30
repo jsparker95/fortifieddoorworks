@@ -5,7 +5,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { hardwareComponentFields } from "@/lib/catalog-settings";
 import {
-  filterHardwareTemplates, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
+  filterHardwareTemplates, hardwareTemplateBrands, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
   hardwareTemplateFields, hardwareTemplateHeading, validTemplateLines,
   type HardwareGroupTemplate, type HardwareTemplateLine,
 } from "@/lib/hardware-group-library";
@@ -21,6 +21,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
   const { groups, setGroups, loading, error } = useHardwareGroupLibrary(!demo);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [brand, setBrand] = useState("");
   const [component, setComponent] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [draft, setDraft] = useState<HardwareGroupTemplate>();
@@ -40,9 +41,10 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
     return () => modal.close();
   }, [editing]);
 
-  const { categories, componentOptions } = useMemo(() => ({
+  const { categories, brands, componentOptions } = useMemo(() => ({
     categories: [...new Set(groups.map(group => hardwareTemplateHeading(group).category))]
       .sort((a, b) => a.localeCompare(b)),
+    brands: hardwareTemplateBrands(groups),
     componentOptions: [...new Set(groups.flatMap(group => group.components.map(hardwareTemplateComponentLabel)))]
       .filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
   }), [groups]);
@@ -52,9 +54,9 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
     return new Map(catalogs.filter(row => row.category === "Hardware components")
       .map(row => [catalogKey(row.value), { row, brand: brandNames.get(row.brand_id ?? "") }]));
   }, [catalogs]);
-  const visible = filterHardwareTemplates(groups, { query, category, component });
+  const visible = filterHardwareTemplates(groups, { query, category, brand, component });
   const allVisibleExpanded = visible.length > 0 && visible.every(group => expanded.has(group.id));
-  const filtered = Boolean(query.trim() || category || component.trim());
+  const filtered = Boolean(query.trim() || category || brand || component.trim());
 
   function toggleGroup(id: string) {
     setExpanded(previous => {
@@ -133,6 +135,11 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
             {category && !categories.includes(category) && <option>{category}</option>}
             {categories.map(value => <option key={value}>{value}</option>)}
           </select></label>
+          <label>Brand<select value={brand} onChange={event => setBrand(event.target.value)}>
+            <option value="">All brands</option>
+            {brand && !brands.includes(brand) && <option>{brand}</option>}
+            {brands.map(value => <option key={value}>{value}</option>)}
+          </select></label>
           <label>Hardware component<input type="search" list={componentListId} placeholder="Part number, name, or brand…"
             value={component} onChange={event => setComponent(event.target.value)} /></label>
           <datalist id={componentListId}>{componentOptions.map(value => <option key={value} value={value} />)}</datalist>
@@ -143,6 +150,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
             {filtered && <button type="button" className="text-button" onClick={() => {
               setQuery("");
               setCategory("");
+              setBrand("");
               setComponent("");
             }}>Clear filters</button>}
             {visible.length > 0 && <button type="button" className="text-button" aria-controls={groupListId} onClick={toggleVisibleGroups}>

@@ -40,6 +40,20 @@ export function hardwareTemplateComponentLabel(line: HardwareTemplateLine) {
   return [line.brand.trim(), line.component.trim()].filter(Boolean).join(" · ");
 }
 
+const brandKey = (brand: string) => brand.trim().toLowerCase();
+
+export function hardwareTemplateBrands(groups: HardwareGroupTemplate[]) {
+  const brands = new Map<string, string>();
+  for (const group of groups) {
+    for (const line of group.components) {
+      const label = line.brand.trim();
+      const key = brandKey(label);
+      if (key && !brands.has(key)) brands.set(key, label);
+    }
+  }
+  return [...brands.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
 const searchTerms = (value: string) => value.toLowerCase().split(/[\s·]+/).filter(Boolean);
 
 export function hardwareTemplateComponentMatches(line: HardwareTemplateLine, query: string) {
@@ -48,13 +62,15 @@ export function hardwareTemplateComponentMatches(line: HardwareTemplateLine, que
 }
 
 export function filterHardwareTemplates(groups: HardwareGroupTemplate[], filters: {
-  query: string; category: string; component: string;
+  query: string; category: string; brand: string; component: string;
 }) {
   const terms = searchTerms(filters.query);
+  const brand = brandKey(filters.brand);
   const component = filters.component.trim();
   return groups.filter(group => {
     const { category } = hardwareTemplateHeading(group);
     if (filters.category && category !== filters.category) return false;
+    if (brand && !group.components.some(line => brandKey(line.brand) === brand)) return false;
     if (component && !group.components.some(line => hardwareTemplateComponentMatches(line, component))) return false;
     if (!terms.length) return true;
     const searchable = [group.name, category, group.family, group.finish, ...group.components.map(hardwareTemplateComponentLabel)]
