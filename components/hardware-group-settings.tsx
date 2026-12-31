@@ -1,24 +1,30 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Pencil, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { hardwareComponentFields } from "@/lib/catalog-settings";
 import {
   filterHardwareTemplates, hardwareTemplateBrands, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
-  hardwareTemplateFields, hardwareTemplateHeading, hardwareTemplatePrepValue, validTemplateLines,
+  hardwareTemplateCatalog, hardwareTemplateHeading, hardwareTemplatePrepValue, linkedHardwareTemplateLine,
+  selectHardwareTemplateComponent, validTemplateLines,
   type HardwareGroupTemplate, type HardwareTemplateLine,
 } from "@/lib/hardware-group-library";
 import type { Catalog } from "@/lib/types";
-import { useHardwareGroupLibrary } from "./use-hardware-group-library";
+import { HardwareGroupComponentLookup } from "./hardware-group-component-lookup";
+import type { useHardwareGroupLibrary } from "./use-hardware-group-library";
 import styles from "./hardware-groups.module.css";
 
 const emptyLine = (): HardwareTemplateLine => ({ brand: "", component: "", qty: null });
 const emptyGroup = (): HardwareGroupTemplate => ({ id: "", name: "", family: "", finish: "", active: true, source_url: "", components: [emptyLine()] });
-const catalogKey = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
-export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: Catalog[]; demo: boolean; writable: boolean }) {
-  const { groups, setGroups, loading, error } = useHardwareGroupLibrary(!demo);
+export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
+  catalogs: Catalog[];
+  demo: boolean;
+  writable: boolean;
+  library: ReturnType<typeof useHardwareGroupLibrary>;
+}) {
+  const { groups: storedGroups, setGroups, loading, error } = library;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [brand, setBrand] = useState("");
@@ -41,6 +47,14 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
     return () => modal.close();
   }, [editing]);
 
+  const componentCatalog = useMemo(() => hardwareTemplateCatalog(catalogs), [catalogs]);
+  const groups = useMemo(() => storedGroups.map(group => ({
+    ...group,
+    components: group.components.map(line => {
+      const option = componentCatalog.find(line);
+      return option ? linkedHardwareTemplateLine(line, option) : line;
+    }),
+  })), [storedGroups, componentCatalog]);
   const { categories, brands, componentOptions } = useMemo(() => ({
     categories: [...new Set(groups.map(group => hardwareTemplateHeading(group).category))]
       .sort((a, b) => a.localeCompare(b)),
@@ -48,12 +62,6 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
     componentOptions: [...new Set(groups.flatMap(group => group.components.map(hardwareTemplateComponentLabel)))]
       .filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
   }), [groups]);
-  const componentCatalog = useMemo(() => {
-    const brandNames = new Map(catalogs.filter(row => row.category === "Hardware brands")
-      .map(row => [row.id, catalogKey(row.value)]));
-    return new Map(catalogs.filter(row => row.category === "Hardware components")
-      .map(row => [catalogKey(row.value), { row, brand: brandNames.get(row.brand_id ?? "") }]));
-  }, [catalogs]);
   const visible = filterHardwareTemplates(groups, { query, category, brand, component });
   const allVisibleExpanded = visible.length > 0 && visible.every(group => expanded.has(group.id));
   const filtered = Boolean(query.trim() || category || brand || component.trim());
@@ -90,18 +98,27 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
     setDraft(undefined);
   }
 
+  function updateLine(index: number, line: HardwareTemplateLine) {
+    setDraft(current => current && {
+      ...current, components: current.components.map((item, at) => at === index ? line : item),
+    });
+  }
+
   async function save() {
     if (!draft || !canEdit || saving) return;
     setMessage("");
     setFailure("");
     if (!draft.name.trim() || !validTemplateLines(draft.components)) {
-      setFailure("Enter a group name and component descriptions. Quantities must be greater than zero.");
+      setFailure("Enter a group name and choose a hardware component for each row. Quantities must be greater than zero.");
       return;
     }
     setSaving(true);
     const values = {
       name: draft.name.trim(), family: draft.family.trim(), finish: draft.finish.trim(), active: draft.active,
-      components: draft.components.map(line => ({ ...line, brand: line.brand.trim(), component: line.component.trim() })),
+      components: draft.components.map(line => {
+        const option = componentCatalog.find(line);
+        return option ? linkedHardwareTemplateLine(line, option) : line;
+      }),
     };
     try {
       const table = supabase.from("hardware_group_templates");
@@ -184,7 +201,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
                   <td className={styles.groupCount}>{group.components.length}</td>
                   {canEdit && <td className={styles.editColumn}>
                     <button type="button" className="icon-button" aria-label={`Edit group ${[name, context].filter(Boolean).join(", ")}`}
-                      title="Edit group" onClick={() => openEditor(group)}><Pencil size={15} aria-hidden="true" /></button>
+                      title="Edit group" onClick={() => openEditor(storedGroups.find(item => item.id === group.id) ?? group)}><Pencil size={15} aria-hidden="true" /></button>
                   </td>}
                 </tr>
                 {open && <tr className={styles.groupDetail}><td colSpan={canEdit ? 4 : 3}>
@@ -195,8 +212,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
                           {hardwareComponentFields.map(([, label]) => <th key={label} scope="col">{label}</th>)}
                         </tr></thead>
                         <tbody>{group.components.map((line, index) => {
-                          const match = componentCatalog.get(catalogKey(line.component));
-                          const entry = match && (!match.brand || !line.brand.trim() || match.brand === catalogKey(line.brand)) ? match.row : undefined;
+                          const entry = componentCatalog.find(line)?.row;
                           const highlighted = component.trim() && hardwareTemplateComponentMatches(line, component);
                           return <tr key={index} className={highlighted ? styles.componentMatch : undefined}>
                             <td className="strong">{line.component}</td>
@@ -223,35 +239,55 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
             <h2 id={editorTitleId}>{draft.id ? "Edit hardware group" : "New hardware group"}</h2>
             <button type="button" className="icon-button" aria-label="Close dialog" disabled={saving} onClick={closeEditor}><X size={20} /></button>
           </header>
-          <div className={styles.library}>
+          <div className={styles.editorBody}>
             {failure && <p className="error" role="alert">{failure}</p>}
-            <fieldset disabled={saving} className={styles.fields}>
-              <div className={styles.controls}>
-                {(["name", "family", "finish"] as const).map(key => <label key={key}>{key[0].toUpperCase() + key.slice(1)}
+            <fieldset disabled={saving} className={styles.editorFields}>
+              <legend className="sr-only">Group details</legend>
+              <div className={styles.groupDetails}>
+                {([["name", "Name"], ["family", "Family"], ["finish", "Finish"]] as const).map(([key, label]) => <label key={key}>{label}
                   <input required={key === "name"} maxLength={key === "name" ? 160 : undefined} value={draft[key]}
                     onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
                 </label>)}
-                <label className={styles.check}><input type="checkbox" checked={draft.active}
-                  onChange={event => setDraft({ ...draft, active: event.target.checked })} />Available when choosing a group</label>
               </div>
-              <div className={styles.components}>
-                {draft.components.map((line, index) => <fieldset key={index} className={styles.line}>
-                  <legend>Component {index + 1}</legend>
-                  {hardwareTemplateFields.map(([key, label]) => <label key={key}>{label}
-                    <input value={line[key] ?? ""} required={key === "component"} type={key === "qty" ? "number" : "text"}
-                      min={key === "qty" ? "0.01" : undefined} step={key === "qty" ? "any" : undefined}
-                      onChange={event => {
-                        const value = key === "qty" ? event.target.value === "" ? null : event.target.valueAsNumber : event.target.value;
-                        setDraft({ ...draft, components: draft.components.map((item, at) => at === index ? { ...item, [key]: value } : item) });
-                      }} />
-                  </label>)}
-                  <button type="button" className="button secondary" disabled={draft.components.length === 1}
-                    onClick={() => setDraft({ ...draft, components: draft.components.filter((_, at) => at !== index) })}>Remove component</button>
-                </fieldset>)}
+              <label className={styles.availability}><input type="checkbox" checked={draft.active}
+                onChange={event => setDraft({ ...draft, active: event.target.checked })} />Available when choosing a group</label>
+            </fieldset>
+            <fieldset disabled={saving} className={styles.editorFields}>
+              <legend className="sr-only">Components</legend>
+              <div className={styles.componentHeading}>
+                <h3>Components <small>{draft.components.filter(line => line.component).length}</small></h3>
+                <button type="button" className="text-button" disabled={draft.components.length >= 100}
+                  onClick={() => setDraft({ ...draft, components: [...draft.components, emptyLine()] })}>
+                  <Plus size={15} aria-hidden="true" /> Add component
+                </button>
               </div>
-              <div className={styles.actions}>
-                <button type="button" className="button secondary" disabled={draft.components.length >= 100}
-                  onClick={() => setDraft({ ...draft, components: [...draft.components, emptyLine()] })}>Add component</button>
+              <div className={styles.editorComponentList}>
+                <div className={styles.editorColumnHeadings} aria-hidden="true">
+                  <span>Component</span><span>Brand</span><span>Frame modifications</span><span>Door type</span><span>Door prep</span><span>Qty</span>
+                </div>
+                {draft.components.map((line, index) => {
+                  const option = componentCatalog.find(line);
+                  const name = line.component || `component ${index + 1}`;
+                  return <div key={index} className={styles.editorComponent} role="group" aria-label={`Component ${index + 1}`}>
+                    <HardwareGroupComponentLookup line={option ? linkedHardwareTemplateLine(line, option) : line}
+                      index={index} options={componentCatalog.options}
+                      onSelect={selected => updateLine(index, selectHardwareTemplateComponent(line, selected, option))} />
+                    <dl className={styles.readonlyDetails}>
+                      <div><dt>Brand</dt><dd>{(option ? option.brand : line.brand) || "—"}</dd></div>
+                      {([["accessory", "Frame modifications"], ["type", "Door type"], ["prep", "Door prep"]] as const).map(([key, label]) =>
+                        <div key={key}><dt>{label}</dt><dd>{hardwareTemplatePrepValue(key, line, option?.row) || "—"}</dd></div>)}
+                    </dl>
+                    <label className={styles.editorQty}><span>Qty</span>
+                      <input aria-label={`Quantity for ${name}`} value={line.qty ?? ""} type="number" min="0.01" step="any"
+                        onChange={event => updateLine(index, { ...line, qty: event.target.value === "" ? null : event.target.valueAsNumber })} />
+                    </label>
+                    <button type="button" className="icon-button" disabled={draft.components.length === 1}
+                      title="Remove component" aria-label={`Remove ${name}`}
+                      onClick={() => setDraft({ ...draft, components: draft.components.filter((_, at) => at !== index) })}>
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>;
+                })}
               </div>
             </fieldset>
           </div>

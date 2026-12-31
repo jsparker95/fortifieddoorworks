@@ -7,7 +7,7 @@ import { readInPages } from "@/lib/drawing-takeoff/paged-rows";
 
 export function useHardwareGroupLibrary(enabled: boolean) {
   const [groups, setGroups] = useState<HardwareGroupTemplate[]>([]);
-  const [loading, setLoading] = useState(enabled);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!enabled) return;
@@ -18,13 +18,16 @@ export function useHardwareGroupLibrary(enabled: boolean) {
       if (result.error) throw result.error;
       return result.data as HardwareGroupTemplate[];
     }).then((rows) => {
-      if (!cancelled) setGroups(rows);
+      if (!cancelled) {
+        setGroups(rows);
+        setError("");
+      }
     }).catch((reason: { message?: string }) => {
       if (!cancelled) setError(reason.message || "Could not load the hardware group library.");
     }).finally(() => {
-      if (!cancelled) setLoading(false);
+      if (!cancelled) setLoaded(true);
     });
     return () => { cancelled = true; };
   }, [enabled]);
-  return { groups, setGroups, loading, error };
+  return { groups, setGroups, loading: enabled && !loaded, error };
 }

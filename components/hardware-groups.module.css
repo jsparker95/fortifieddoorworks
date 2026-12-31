@@ -4,12 +4,12 @@
   min-width: 0;
   padding: 12px 16px;
 }
-.controls, .line {
+.controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: 8px;
 }
-.controls label, .line label {
+.controls label {
   display: grid;
   align-content: start;
   gap: 4px;
@@ -17,21 +17,12 @@
   font-size: 12px;
   font-weight: 600;
 }
-.controls :is(input, select), .line input {
+.controls :is(input, select) {
   width: 100%;
   min-width: 0;
   padding: 6px 8px;
 }
-.controls .check {
-  display: flex;
-  align-items: center;
-}
-.check input { width: auto; }
 .fields { display: grid; gap: 12px; min-width: 0; margin: 10px 0 6px; padding: 0; border: 0; }
-.components { display: grid; gap: 8px; }
-.line { margin: 0; padding: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
-.line legend { padding-inline: 4px; font-size: 12px; font-weight: 600; }
-.line button { justify-self: start; align-self: end; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .preview { display: grid; gap: 4px; padding-inline-start: 18px; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .preview small { display: block; color: var(--muted); }
@@ -124,3 +115,98 @@
 .detailPanel .componentTable td:last-child { min-width: 105px; }
 .detailPanel .componentTable tr:last-child td { border-bottom: 0; }
 dialog.groupEditor { width: min(900px, calc(100vw - 32px)); }
+
+.groupEditor > form {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 90dvh);
+}
+.groupEditor header, .groupEditor footer { flex: 0 0 auto; }
+.editorBody {
+  display: grid;
+  gap: 24px;
+  overflow: auto;
+  min-height: 0;
+  padding: 20px 26px;
+}
+.editorBody :global(.error) { margin: 0; }
+.editorFields { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.groupDetails { display: grid; grid-template-columns: 1.2fr .8fr 1.2fr; gap: 12px; }
+.groupDetails label { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 600; }
+.groupDetails input, .editorQty input, .lookupSearch input { width: 100%; min-width: 0; }
+.availability { display: flex; flex-direction: row; align-items: center; gap: 7px; justify-self: start; font-size: 12px; color: var(--muted); }
+.availability input { margin: 0; }
+.editorFields .componentHeading h3 { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+.editorFields .componentHeading small { padding: 1px 6px; border-radius: 5px; background: var(--bg); }
+.editorFields .componentHeading button { display: inline-flex; align-items: center; gap: 5px; }
+.editorComponentList { border: 1px solid var(--line); border-radius: 9px; }
+.editorColumnHeadings, .editorComponent {
+  display: grid;
+  grid-template-columns: minmax(0, 2.7fr) repeat(4, minmax(0, 1fr)) 60px 32px;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+}
+.editorColumnHeadings {
+  border-radius: 8px 8px 0 0;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.editorComponent { border-top: 1px solid var(--line); }
+.readonlyDetails { display: contents; }
+.readonlyDetails div { min-width: 0; font-size: 12px; }
+.readonlyDetails dd { margin: 0; overflow-wrap: anywhere; }
+.readonlyDetails dt, .editorQty span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.editorQty input { padding-inline: 6px; }
+.editorComponent > button:hover:not(:disabled) { color: var(--accent); }
+.lookup { position: relative; min-width: 0; }
+.lookupButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.lookupButton:hover:not(:disabled), .lookupButton[aria-expanded="true"] { border-color: var(--accent); }
+.lookupButton svg { flex-shrink: 0; color: var(--muted); }
+.lookupPanel {
+  margin-top: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px #12212d16;
+}
+.editorComponent:has(.lookupPanel) { align-items: start; }
+.lookupSearch { display: flex; align-items: center; gap: 7px; padding: 6px; color: var(--muted); }
+.lookupSearch svg { margin-left: 3px; flex-shrink: 0; }
+.lookupSearch input { padding: 6px; font-size: 12px; }
+.lookupOptions { max-height: 10rem; overflow: auto; margin: 0; padding: 0 4px 4px; list-style: none; }
+.lookupOptions:empty { padding: 0; }
+.lookupOptions li { display: grid; gap: 2px; padding: 5px 8px; border-radius: 5px; cursor: pointer; overflow-wrap: anywhere; }
+.lookupOptions li:hover, .lookupOptions li[aria-selected="true"] { background: var(--soft); }
+.lookupOptions small, .lookupEmpty { color: var(--muted); font-size: 11px; }
+.lookupEmpty { margin: 0; padding: 4px 10px 10px; }
+
+@media (max-width: 720px) {
+  .editorBody { padding-inline: 16px; }
+  .groupDetails { grid-template-columns: 1fr 1fr; }
+  .groupDetails label:first-child { grid-column: 1 / -1; }
+  .editorColumnHeadings { display: none; }
+  .editorComponent { grid-template-columns: minmax(0, 1fr) 58px 30px; }
+  .editorComponent:nth-child(2) { border-top: 0; }
+  .readonlyDetails { display: grid; grid-column: 1 / -1; grid-row: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+  .readonlyDetails dt, .editorQty span { position: static; width: auto; height: auto; clip-path: none; color: var(--muted); font-size: 11px; }
+  .editorQty { grid-column: 2; grid-row: 1; }
+  .editorComponent > button { grid-column: 3; grid-row: 1; }
+}

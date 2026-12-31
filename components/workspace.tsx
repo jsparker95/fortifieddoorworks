@@ -79,6 +79,7 @@ import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scoped
 import { scheduleColumns, type ScheduleColumn } from "@/lib/phase-schedule-columns";
 import { HardwareVeHelp } from "./hardware-ve-help";
 import { HardwareGroupSettings } from "./hardware-group-settings";
+import { useHardwareGroupLibrary } from "./use-hardware-group-library";
 import { StandardHardwareGroupSettings } from "./standard-hardware-group-settings";
 import type { AddHardwareGroup } from "./hardware-group-picker";
 import { PhaseHardwareGroups } from "./phase-hardware-groups";
@@ -302,6 +303,7 @@ export default function Workspace() {
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState(""),
     [substatusFilter, setSubstatusFilter] = useState("");
+  const hardwareGroupLibrary = useHardwareGroupLibrary(view === "Settings" && !demo && accessApproved);
   const [projectColumnFilters, setProjectColumnFilters] = useState<ProjectColumnFilters>({});
   const [projectFiltersOpen, setProjectFiltersOpen] = useState(false);
   const [projectStatuses, setProjectStatuses] = useState(defaultProjectStatuses);
@@ -2924,13 +2926,14 @@ export default function Workspace() {
                       }}
                     >
                       {c}
+                      {c === "Hardware Groups" && !demo && !hardwareGroupLibrary.loading && !hardwareGroupLibrary.error && <span>{hardwareGroupLibrary.groups.length}</span>}
                       {c !== "Hardware Groups" && c !== "Standard Hardware Groups" && <span>
                         {c === "Project statuses" ? projectStatuses.length : c === "AI Prompts" ? 5 : catalogs.filter((x) => x.category === c).length}
                       </span>}
                     </button>
                   ))}
                 </nav>
-                {cat === "Hardware Groups" ? <HardwareGroupSettings catalogs={catalogs} demo={demo} writable={canManageProduction(role)} />
+                {cat === "Hardware Groups" ? <HardwareGroupSettings library={hardwareGroupLibrary} catalogs={catalogs} demo={demo} writable={canManageProduction(role)} />
                   : cat === "Standard Hardware Groups" ? <StandardHardwareGroupSettings catalogs={catalogs} demo={demo}
                     writable={demo || canManageProduction(role)}
                     categories={sortCatalogs(catalogs.filter(row => row.category === standardHardwareGroupCategories), "value")} />
