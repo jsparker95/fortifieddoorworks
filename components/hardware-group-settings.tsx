@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { hardwareComponentFields } from "@/lib/catalog-settings";
 import {
   filterHardwareTemplates, hardwareTemplateBrands, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
-  hardwareTemplateFields, hardwareTemplateHeading, validTemplateLines,
+  hardwareTemplateFields, hardwareTemplateHeading, hardwareTemplatePrepValue, validTemplateLines,
   type HardwareGroupTemplate, type HardwareTemplateLine,
 } from "@/lib/hardware-group-library";
 import type { Catalog } from "@/lib/types";
@@ -193,19 +193,16 @@ export function HardwareGroupSettings({ catalogs, demo, writable }: { catalogs: 
                       <table aria-label={`Components for ${name}`}>
                         <thead><tr><th scope="col">Component</th><th scope="col">Brand</th><th scope="col" className={styles.groupCount}>Qty</th>
                           {hardwareComponentFields.map(([, label]) => <th key={label} scope="col">{label}</th>)}
-                          <th scope="col">Group prep</th></tr></thead>
+                        </tr></thead>
                         <tbody>{group.components.map((line, index) => {
                           const match = componentCatalog.get(catalogKey(line.component));
                           const entry = match && (!match.brand || !line.brand.trim() || match.brand === catalogKey(line.brand)) ? match.row : undefined;
-                          const groupPrep = hardwareTemplateFields.slice(3).flatMap(([key, label]) =>
-                            line[key] ? [`${label}: ${line[key]}`] : []);
                           const highlighted = component.trim() && hardwareTemplateComponentMatches(line, component);
                           return <tr key={index} className={highlighted ? styles.componentMatch : undefined}>
                             <td className="strong">{line.component}</td>
                             <td>{line.brand || "—"}</td>
                             <td className={styles.groupCount}>{line.qty ?? "—"}</td>
-                            {hardwareComponentFields.map(([key]) => <td key={key}>{entry?.[key] || "—"}</td>)}
-                            <td>{groupPrep.length ? groupPrep.join(" · ") : "—"}</td>
+                            {hardwareComponentFields.map(([key]) => <td key={key}>{hardwareTemplatePrepValue(key, line, entry) || "—"}</td>)}
                           </tr>;
                         })}</tbody>
                       </table>
