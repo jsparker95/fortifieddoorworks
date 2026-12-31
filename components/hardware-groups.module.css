@@ -49,6 +49,7 @@
 .componentTable, .pickerResults { border: 1px solid var(--line); border-radius: 6px; }
 .pickerResults { max-height: 18rem; overflow: auto; }
 .pickerResults th { position: sticky; top: 0; z-index: 1; }
+.pickerDescription { display: block; color: var(--muted); }
 .quantity { width: 5.5rem; padding: 5px 8px; }
 
 .listSummary, .listSummaryActions {
@@ -210,3 +211,5 @@ dialog.groupEditor { width: min(900px, calc(100vw - 32px)); }
   .editorQty { grid-column: 2; grid-row: 1; }
   .editorComponent > button { grid-column: 3; grid-row: 1; }
 }
+
+.noEditorComponents { padding: 12px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }

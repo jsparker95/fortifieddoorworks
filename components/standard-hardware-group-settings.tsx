@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { readAll, supabase } from "@/lib/supabase";
 import { hardwareComponentFields } from "@/lib/catalog-settings";
 import type { Catalog } from "@/lib/types";
+import { HardwareGroupBatchPicker } from "./hardware-group-batch-picker";
 import styles from "./hardware-groups.module.css";
 
 type Group = { id: string; name: string; category_id: string };
@@ -113,6 +114,7 @@ export function StandardHardwareGroupSettings({ catalogs, categories, demo, writ
     }
   }
 
+  const addedIds = new Set(draft?.components.map(line => line.component_id));
   const currentGroup = groups.find(group => group.id === draft?.id);
   const listedGroups = currentGroup && !visibleGroups.includes(currentGroup)
     ? [currentGroup, ...visibleGroups] : visibleGroups;
@@ -159,7 +161,8 @@ export function StandardHardwareGroupSettings({ catalogs, categories, demo, writ
             {writable && <button type="button" className="button secondary" aria-expanded={picking}
               onClick={() => setPicking(!picking)}>{picking ? "Close catalog" : "Add components"}</button>}
           </div>
-          {picking && <ComponentPicker catalog={catalog} lines={draft.components} onAdd={ids => {
+          {picking && <HardwareGroupBatchPicker options={catalog.components.filter(row => !addedIds.has(row.id))
+            .map(row => ({ row, brand: catalog.brands.get(row.brand_id ?? "") ?? "" }))} onAdd={ids => {
             setDraft({ ...draft, components: [...draft.components, ...ids.map(component_id => ({ component_id, quantity: 1 }))] });
             setPicking(false);
           }} />}
@@ -200,59 +203,4 @@ export function StandardHardwareGroupSettings({ catalogs, categories, demo, writ
       </form>}
     </div>
   </section>;
-}
-
-function ComponentPicker({ catalog, lines, onAdd }: {
-  catalog: { brands: Map<string, string>; components: Catalog[] };
-  lines: ComponentLine[];
-  onAdd: (ids: string[]) => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [brand, setBrand] = useState("");
-  const [type, setType] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const added = new Set(lines.map(line => line.component_id));
-  const available = catalog.components.filter(row => !added.has(row.id));
-  const types = Array.from(new Set(available.map(row => row.type).filter(Boolean) as string[])).sort();
-  const brands = Array.from(new Set(available.map(row => row.brand_id).filter(Boolean) as string[]))
-    .sort((a, b) => (catalog.brands.get(a) ?? "").localeCompare(catalog.brands.get(b) ?? ""));
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const results = available.filter(row => {
-    if ((brand && row.brand_id !== brand) || (type && row.type !== type)) return false;
-    const text = [row.value, row.description, catalog.brands.get(row.brand_id ?? ""),
-      ...hardwareComponentFields.map(([key]) => row[key])].join(" ").toLowerCase();
-    return terms.every(term => text.includes(term));
-  });
-  return <div className={styles.componentPicker}>
-    <div className={styles.controls}>
-      <label>Search components<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <label>Brand<select value={brand} onChange={event => setBrand(event.target.value)}>
-        <option value="">All brands</option>
-        {brands.map(id => <option key={id} value={id}>{catalog.brands.get(id)}</option>)}
-      </select></label>
-      <label>Type<select value={type} onChange={event => setType(event.target.value)}>
-        <option value="">All types</option>
-        {types.map(value => <option key={value} value={value}>{value}</option>)}
-      </select></label>
-    </div>
-    <div className={`table-scroll ${styles.pickerResults}`} tabIndex={0} aria-label="Matching hardware components" role="region">
-      <table>
-        <thead><tr><th>Select</th><th>Component</th><th>Brand</th>
-          {hardwareComponentFields.map(([, label]) => <th key={label}>{label}</th>)}
-        </tr></thead>
-        <tbody>{results.map(row => <tr key={row.id}>
-          <td><input type="checkbox" aria-label={`Select ${row.value}`} checked={selected.includes(row.id)}
-            onChange={event => setSelected(ids => event.target.checked ? [...ids, row.id] : ids.filter(id => id !== row.id))} /></td>
-          <td>{row.value}</td><td>{catalog.brands.get(row.brand_id ?? "") || "—"}</td>
-          {hardwareComponentFields.map(([key]) => <td key={key}>{row[key] || "—"}</td>)}
-        </tr>)}
-        {!results.length && <tr><td colSpan={6}>No available components match these filters.</td></tr>}</tbody>
-      </table>
-    </div>
-    <div className={styles.componentHeading}>
-      <small role="status">{results.length} matching · {selected.length} selected</small>
-      <button type="button" className="button" disabled={selected.length === 0}
-        onClick={() => onAdd(selected)}>Add selected</button>
-    </div>
-  </div>;
 }
