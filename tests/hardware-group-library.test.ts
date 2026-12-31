@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addHardwareGroup, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateBrands, hardwareTemplateHeading, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
+import { addHardwareGroup, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateBrands, hardwareTemplateHeading, hardwareTemplatePrepValue, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
 import { hardwareGroupChoices, hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "../lib/hardware-group-id";
 import { emptyPhaseContent } from "../lib/types";
 
@@ -9,6 +9,16 @@ const example: HardwareGroupTemplate = {
   source_url: "", active: true,
   components: [{ brand: "Example", component: "Hinge", qty: 3 }, { brand: "Example", component: "Lever", qty: 1, doorMod: "C" }],
 };
+
+test("group prep fills each blank catalog field independently", () => {
+  const line = { ...example.components[0], frameMod: "PC", doorMod: "C", doorPrep: "FB" };
+  const catalog = { accessory: "MR", type: "  ", prep: "" };
+  assert.equal(hardwareTemplatePrepValue("accessory", line, catalog), "MR");
+  assert.equal(hardwareTemplatePrepValue("type", line, catalog), "C");
+  assert.equal(hardwareTemplatePrepValue("prep", line, catalog), "FB");
+  assert.equal(hardwareTemplatePrepValue("accessory", line), "PC");
+  assert.equal(hardwareTemplatePrepValue("prep", example.components[0]), "");
+});
 
 test("hardware groups show the workbook category and keep custom names and family fallbacks", () => {
   assert.deepEqual(hardwareTemplateHeading(example), { name: "Storeroom / Fire Riser", category: "Exterior" });

@@ -1,6 +1,6 @@
 import { hardwareSetKey } from "./drawing-takeoff/references";
 import { hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId } from "./hardware-group-id";
-import type { PhaseContent, Row } from "./types";
+import type { Catalog, PhaseContent, Row } from "./types";
 
 export type HardwareTemplateLine = {
   brand: string;
@@ -25,6 +25,16 @@ export const hardwareTemplateFields = [
   ["brand", "Brand"], ["component", "Component"], ["qty", "Qty"],
   ["frameMod", "Frame modifications"], ["doorMod", "Door type"], ["doorPrep", "Door prep"],
 ] as const;
+
+const prepField = { accessory: "frameMod", type: "doorMod", prep: "doorPrep" } as const;
+
+export function hardwareTemplatePrepValue(
+  field: keyof typeof prepField,
+  line: HardwareTemplateLine,
+  catalog?: Pick<Catalog, keyof typeof prepField>,
+) {
+  return catalog?.[field]?.trim() || line[prepField[field]]?.trim() || "";
+}
 
 export function hardwareTemplateHeading(group: HardwareGroupTemplate) {
   const separator = group.name.indexOf(" · ");
