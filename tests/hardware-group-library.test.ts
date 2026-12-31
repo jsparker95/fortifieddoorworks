@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addHardwareGroup, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateBrands, hardwareTemplateCatalog, hardwareTemplateHeading, hardwareTemplatePrepValue, selectHardwareTemplateComponent, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
+import { addHardwareGroup, appendHardwareTemplateComponents, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateBrands, hardwareTemplateCatalog, hardwareTemplateHeading, hardwareTemplatePrepValue, selectHardwareTemplateComponent, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
 import { hardwareGroupChoices, hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "../lib/hardware-group-id";
 import { emptyPhaseContent } from "../lib/types";
 
@@ -40,6 +40,21 @@ test("component lookup resolves older group rows by part and brand, then follows
   assert.equal(updated.qty, oldLine.qty);
   assert.equal(updated.frameMod, "PC");
   assert.equal(updated.doorMod, undefined);
+});
+
+test("adding several catalog parts keeps existing quantities and skips duplicate and unavailable parts", () => {
+  const catalog = hardwareTemplateCatalog([
+    { id: "brand", category: "Hardware brands", value: "Example", description: "" },
+    { id: "hinge", category: "Hardware components", brand_id: "brand", value: "Hinge", description: "" },
+    { id: "closer", category: "Hardware components", brand_id: "brand", value: "Closer", description: "", accessory: "PC" },
+    { id: "stop", category: "Hardware components", brand_id: "brand", value: "Stop", description: "" },
+  ]);
+  const existing = example.components.slice(0, 1);
+  const updated = appendHardwareTemplateComponents(existing, ["hinge", "stop", "missing", "closer", "stop"], catalog);
+  assert.deepEqual(updated.map(({ component, qty, frameMod }) => [component, qty, frameMod]),
+    [["Hinge", 3, undefined], ["Closer", 1, "PC"], ["Stop", 1, undefined]]);
+  assert.deepEqual(updated.slice(1).map(line => line.componentId), ["closer", "stop"]);
+  assert.equal(appendHardwareTemplateComponents(Array(99).fill(existing[0]), ["closer", "stop"], catalog).length, 100);
 });
 
 test("hardware groups show the workbook category and keep custom names and family fallbacks", () => {

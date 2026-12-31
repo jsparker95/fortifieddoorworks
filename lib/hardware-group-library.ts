@@ -89,6 +89,22 @@ export function selectHardwareTemplateComponent(
   }, option);
 }
 
+export const maxHardwareTemplateComponents = 100;
+
+export function appendHardwareTemplateComponents(
+  lines: HardwareTemplateLine[],
+  ids: string[],
+  catalog: ReturnType<typeof hardwareTemplateCatalog>,
+): HardwareTemplateLine[] {
+  const existing = new Set(lines.map(line => catalog.find(line)?.row.id ?? line.componentId));
+  const selected = new Set(ids);
+  const availableSlots = Math.max(0, maxHardwareTemplateComponents - lines.length);
+  const additions = catalog.options.filter(option => selected.has(option.row.id) && !existing.has(option.row.id))
+    .slice(0, availableSlots)
+    .map(option => selectHardwareTemplateComponent({ brand: "", component: "", qty: 1 }, option));
+  return [...lines, ...additions];
+}
+
 export function hardwareTemplateHeading(group: HardwareGroupTemplate) {
   const separator = group.name.indexOf(" · ");
   if (separator > 0) {
@@ -173,7 +189,7 @@ export function suggestHardwareGroups(groups: HardwareGroupTemplate[], opening?:
 }
 
 export function validTemplateLines(components: HardwareTemplateLine[], requireQuantity = false) {
-  return components.length > 0 && components.length <= 100 && components.every(line =>
+  return components.length > 0 && components.length <= maxHardwareTemplateComponents && components.every(line =>
     Boolean(line.component.trim()) &&
     (line.qty === null ? !requireQuantity : Number.isFinite(line.qty) && line.qty > 0));
 }

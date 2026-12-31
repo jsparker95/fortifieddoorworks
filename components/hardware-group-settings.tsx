@@ -5,18 +5,18 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { hardwareComponentFields } from "@/lib/catalog-settings";
 import {
-  filterHardwareTemplates, hardwareTemplateBrands, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
+  appendHardwareTemplateComponents, filterHardwareTemplates, hardwareTemplateBrands, hardwareTemplateComponentLabel, hardwareTemplateComponentMatches,
   hardwareTemplateCatalog, hardwareTemplateHeading, hardwareTemplatePrepValue, linkedHardwareTemplateLine,
-  selectHardwareTemplateComponent, validTemplateLines,
+  maxHardwareTemplateComponents, selectHardwareTemplateComponent, validTemplateLines,
   type HardwareGroupTemplate, type HardwareTemplateLine,
 } from "@/lib/hardware-group-library";
 import type { Catalog } from "@/lib/types";
+import { HardwareGroupBatchPicker } from "./hardware-group-batch-picker";
 import { HardwareGroupComponentLookup } from "./hardware-group-component-lookup";
 import type { useHardwareGroupLibrary } from "./use-hardware-group-library";
 import styles from "./hardware-groups.module.css";
 
-const emptyLine = (): HardwareTemplateLine => ({ brand: "", component: "", qty: null });
-const emptyGroup = (): HardwareGroupTemplate => ({ id: "", name: "", family: "", finish: "", active: true, source_url: "", components: [emptyLine()] });
+const emptyGroup = (): HardwareGroupTemplate => ({ id: "", name: "", family: "", finish: "", active: true, source_url: "", components: [] });
 
 export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
   catalogs: Catalog[];
@@ -31,6 +31,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
   const [component, setComponent] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [draft, setDraft] = useState<HardwareGroupTemplate>();
+  const [picking, setPicking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [failure, setFailure] = useState("");
@@ -39,6 +40,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
   const groupListId = useId();
   const editorTitleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const editing = Boolean(draft);
   useEffect(() => {
     const modal = dialog.current;
@@ -62,6 +64,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
     componentOptions: [...new Set(groups.flatMap(group => group.components.map(hardwareTemplateComponentLabel)))]
       .filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
   }), [groups]);
+  const addedIds = picking ? new Set(draft?.components.map(line => componentCatalog.find(line)?.row.id ?? line.componentId)) : undefined;
   const visible = filterHardwareTemplates(groups, { query, category, brand, component });
   const allVisibleExpanded = visible.length > 0 && visible.every(group => expanded.has(group.id));
   const filtered = Boolean(query.trim() || category || brand || component.trim());
@@ -95,6 +98,7 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
 
   function closeEditor() {
     dialog.current?.close();
+    setPicking(false);
     setDraft(undefined);
   }
 
@@ -104,12 +108,24 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
     });
   }
 
+  function closePicker() {
+    setPicking(false);
+    addButton.current?.focus();
+  }
+
+  function addComponents(ids: string[]) {
+    setDraft(current => current && {
+      ...current, components: appendHardwareTemplateComponents(current.components, ids, componentCatalog),
+    });
+    closePicker();
+  }
+
   async function save() {
-    if (!draft || !canEdit || saving) return;
+    if (!draft || !canEdit || saving || picking) return;
     setMessage("");
     setFailure("");
     if (!draft.name.trim() || !validTemplateLines(draft.components)) {
-      setFailure("Enter a group name and choose a hardware component for each row. Quantities must be greater than zero.");
+      setFailure("Enter a group name and add at least one hardware component. Entered quantities must be greater than zero.");
       return;
     }
     setSaving(true);
@@ -233,7 +249,11 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
         </div>
       </>}
       {draft && <dialog ref={dialog} className={`editor ${styles.groupEditor}`} aria-labelledby={editorTitleId}
-        onCancel={event => { event.preventDefault(); if (!saving) closeEditor(); }}>
+        onCancel={event => {
+          event.preventDefault();
+          if (picking) closePicker();
+          else if (!saving) closeEditor();
+        }}>
         <form onSubmit={event => { event.preventDefault(); void save(); }}>
           <header>
             <h2 id={editorTitleId}>{draft.id ? "Edit hardware group" : "New hardware group"}</h2>
@@ -255,13 +275,17 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
             <fieldset disabled={saving} className={styles.editorFields}>
               <legend className="sr-only">Components</legend>
               <div className={styles.componentHeading}>
-                <h3>Components <small>{draft.components.filter(line => line.component).length}</small></h3>
-                <button type="button" className="text-button" disabled={draft.components.length >= 100}
-                  onClick={() => setDraft({ ...draft, components: [...draft.components, emptyLine()] })}>
-                  <Plus size={15} aria-hidden="true" /> Add component
+                <h3>Components <small>{draft.components.length}</small></h3>
+                <button type="button" className="text-button" ref={addButton} aria-expanded={picking}
+                  disabled={!picking && draft.components.length >= maxHardwareTemplateComponents}
+                  onClick={() => picking ? closePicker() : setPicking(true)}>
+                  {!picking && <Plus size={15} aria-hidden="true" />} {picking ? "Close catalog" : "Add components"}
                 </button>
               </div>
-              <div className={styles.editorComponentList}>
+              {picking && <HardwareGroupBatchPicker
+                options={componentCatalog.options.filter(option => !addedIds?.has(option.row.id))}
+                limit={maxHardwareTemplateComponents - draft.components.length} onAdd={addComponents} />}
+              {draft.components.length > 0 ? <div className={styles.editorComponentList}>
                 <div className={styles.editorColumnHeadings} aria-hidden="true">
                   <span>Component</span><span>Brand</span><span>Frame modifications</span><span>Door type</span><span>Door prep</span><span>Qty</span>
                 </div>
@@ -281,19 +305,19 @@ export function HardwareGroupSettings({ catalogs, demo, writable, library }: {
                       <input aria-label={`Quantity for ${name}`} value={line.qty ?? ""} type="number" min="0.01" step="any"
                         onChange={event => updateLine(index, { ...line, qty: event.target.value === "" ? null : event.target.valueAsNumber })} />
                     </label>
-                    <button type="button" className="icon-button" disabled={draft.components.length === 1}
+                    <button type="button" className="icon-button" disabled={picking}
                       title="Remove component" aria-label={`Remove ${name}`}
                       onClick={() => setDraft({ ...draft, components: draft.components.filter((_, at) => at !== index) })}>
                       <Trash2 size={16} aria-hidden="true" />
                     </button>
                   </div>;
                 })}
-              </div>
+              </div> : !picking && <p className={styles.noEditorComponents}>No components added.</p>}
             </fieldset>
           </div>
           <footer>
             <button type="button" className="button secondary" disabled={saving} onClick={closeEditor}>Cancel</button>
-            <button className="button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save hardware group"}</button>
+            <button className="button" type="submit" disabled={saving || picking}>{saving ? "Saving…" : "Save hardware group"}</button>
           </footer>
         </form>
       </dialog>}
