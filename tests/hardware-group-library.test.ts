@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addHardwareGroup, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateBrands, hardwareTemplateHeading, hardwareTemplatePrepValue, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
+import { addHardwareGroup, canSuggestHardwareGroups, filterHardwareTemplates, groupHardwareRows, hardwareTemplateBrands, hardwareTemplateCatalog, hardwareTemplateHeading, hardwareTemplatePrepValue, selectHardwareTemplateComponent, suggestHardwareGroups, type HardwareGroupTemplate } from "../lib/hardware-group-library";
 import { hardwareGroupChoices, hardwareGroupLabel, hardwareGroupScopes, resolveHardwareGroupId, scopedHardwareGroup, splitHardwareGroup } from "../lib/hardware-group-id";
 import { emptyPhaseContent } from "../lib/types";
 
@@ -18,6 +18,28 @@ test("group prep fills each blank catalog field independently", () => {
   assert.equal(hardwareTemplatePrepValue("prep", line, catalog), "FB");
   assert.equal(hardwareTemplatePrepValue("accessory", line), "PC");
   assert.equal(hardwareTemplatePrepValue("prep", example.components[0]), "");
+});
+
+test("component lookup resolves older group rows by part and brand, then follows a saved catalog ID", () => {
+  const catalog = hardwareTemplateCatalog([
+    { id: "brand-a", category: "Hardware brands", value: "Example", description: "" },
+    { id: "brand-b", category: "Hardware brands", value: "Other", description: "" },
+    { id: "part-a", category: "Hardware components", brand_id: "brand-a", value: "Lever", description: "" },
+    { id: "part-b", category: "Hardware components", brand_id: "brand-b", value: "Lever", description: "", accessory: "PC" },
+  ]);
+  const oldLine = { ...example.components[1], component: " LEVER " };
+  const original = catalog.find(oldLine)!;
+  const replacement = catalog.find({ ...oldLine, componentId: "part-b" })!;
+  assert.equal(original.row.id, "part-a");
+  assert.equal(catalog.find({ ...oldLine, brand: "" }), undefined);
+  assert.equal(catalog.find({ ...oldLine, componentId: "archived" }), undefined);
+  assert.equal(selectHardwareTemplateComponent(oldLine, original, original).doorMod, "C");
+  const updated = selectHardwareTemplateComponent(oldLine, replacement, original);
+  assert.equal(updated.brand, "Other");
+  assert.equal(updated.componentId, "part-b");
+  assert.equal(updated.qty, oldLine.qty);
+  assert.equal(updated.frameMod, "PC");
+  assert.equal(updated.doorMod, undefined);
 });
 
 test("hardware groups show the workbook category and keep custom names and family fallbacks", () => {

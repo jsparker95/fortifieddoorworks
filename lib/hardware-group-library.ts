@@ -5,6 +5,7 @@ import type { Catalog, PhaseContent, Row } from "./types";
 export type HardwareTemplateLine = {
   brand: string;
   component: string;
+  componentId?: string;
   qty: number | null;
   frameMod?: string;
   doorMod?: string;
@@ -34,6 +35,58 @@ export function hardwareTemplatePrepValue(
   catalog?: Pick<Catalog, keyof typeof prepField>,
 ) {
   return catalog?.[field]?.trim() || line[prepField[field]]?.trim() || "";
+}
+
+const catalogKey = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+
+export function hardwareTemplateCatalog(catalogs: Catalog[]) {
+  const brands = new Map(catalogs.filter(row => row.category === "Hardware brands").map(row => [row.id, row.value]));
+  const options = catalogs.filter(row => row.category === "Hardware components")
+    .map(row => ({ row, brand: brands.get(row.brand_id ?? "") ?? "" }))
+    .sort((a, b) => a.row.value.localeCompare(b.row.value, undefined, { numeric: true }));
+  const byId = new Map(options.map(option => [option.row.id, option]));
+  const byPart = new Map<string, typeof options>();
+  for (const option of options) {
+    const key = catalogKey(option.row.value);
+    const matches = byPart.get(key);
+    if (matches) matches.push(option);
+    else byPart.set(key, [option]);
+  }
+
+  function find(line: HardwareTemplateLine) {
+    if (line.componentId) return byId.get(line.componentId);
+    const matches = byPart.get(catalogKey(line.component)) ?? [];
+    const exact = matches.filter(option => catalogKey(option.brand) === catalogKey(line.brand));
+    if (exact.length === 1) return exact[0];
+    if (matches.length === 1 && (!line.brand.trim() || !matches[0].brand)) return matches[0];
+  }
+
+  return { options, find };
+}
+
+export type HardwareTemplateComponent = ReturnType<typeof hardwareTemplateCatalog>["options"][number];
+
+export function linkedHardwareTemplateLine(
+  line: HardwareTemplateLine,
+  option: HardwareTemplateComponent,
+): HardwareTemplateLine {
+  return { ...line, componentId: option.row.id, component: option.row.value, brand: option.brand };
+}
+
+export function selectHardwareTemplateComponent(
+  line: HardwareTemplateLine,
+  option: HardwareTemplateComponent,
+  current?: HardwareTemplateComponent,
+): HardwareTemplateLine {
+  if (current?.row.id === option.row.id) return linkedHardwareTemplateLine(line, option);
+  return linkedHardwareTemplateLine({
+    qty: line.qty,
+    component: "",
+    brand: "",
+    frameMod: option.row.accessory?.trim() || undefined,
+    doorMod: option.row.type?.trim() || undefined,
+    doorPrep: option.row.prep?.trim() || undefined,
+  }, option);
 }
 
 export function hardwareTemplateHeading(group: HardwareGroupTemplate) {
@@ -140,7 +193,7 @@ export function addHardwareGroup(phase: PhaseContent, template: HardwareGroupTem
     hardwareTemplateFields.every(([field]) => String(row[field] ?? "") === String(template.components[index][field] ?? "")));
   if (existing.length && !matchesTemplate) throw new Error("This group ID already has other hardware. Enter a different group ID.");
   const canonicalGroup = String(existing[0]?.group ?? group);
-  const added = existing.length ? [] : template.components.map(line => ({
+  const added = existing.length ? [] : template.components.map(({ componentId: _componentId, ...line }) => ({
     ...line, qty: line.qty ?? "", id: crypto.randomUUID(), group: canonicalGroup,
     sourceHardwareTemplateId: template.id, reviewState: "human-reviewed",
   }));
